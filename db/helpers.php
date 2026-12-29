@@ -33,12 +33,16 @@ function redirect(string $path): never
 }
 
 // =========================================================================
-// Password Hashing (matches DameosAI Argon2id standard)
+// Password Hashing (Mandatory Bcrypt per LMS policy)
 // =========================================================================
 function hash_password_secure(string $password): string
 {
-    $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
-    return password_hash($password, $algo);
+    return password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+}
+
+function password_needs_bcrypt_rehash(string $hash): bool
+{
+    return password_needs_rehash($hash, PASSWORD_BCRYPT, ['cost' => 12]);
 }
 
 // =========================================================================
@@ -551,6 +555,149 @@ function lms_send_email(
         error_log('LMS Mail Error: ' . $e->getMessage());
         return false;
     }
+}
+
+/**
+ * Send authentication-related emails strictly from the NO-REPLY mailbox.
+ */
+function lms_send_auth_email(string $to, string $subject, string $htmlBody): bool
+{
+    $noReply = trim((string) env('SMTP_USER_NO_REPLY', ''));
+    return lms_send_email($to, $subject, $htmlBody, $noReply !== '' ? $noReply : null, 'DameosAI Security');
+}
+
+/**
+ * Send all LMS notifications/updates strictly from the LEARN mailbox.
+ */
+function lms_send_notification_email(string $to, string $subject, string $htmlBody, array $attachments = []): bool
+{
+    $learn = trim((string) env('SMTP_USER_LEARNING', ''));
+    return lms_send_email($to, $subject, $htmlBody, $learn !== '' ? $learn : null, 'DameosAI Learning', $attachments);
+}
+
+// =========================================================================
+// DameosAI Admin Learning Portal Sync (reads `learning_programs` / `learning_applications` from `dai_db()`)
+// =========================================================================
+function fetch_dai_learning_programs(): array
+{
+    try {
+        return dai_db()->query('SELECT * FROM learning_programs ORDER BY created_at DESC')->fetchAll();
+    } catch (Throwable $e) {
+        lms_log('system', 'Failed to fetch learning_programs from DameosAI DB', ['error' => $e->getMessage()]);
+        return [];
+    }
+}
+
+function fetch_dai_learning_applications(?string $status = null): array
+{
+    try {
+        $sql = 'SELECT a.*, p.title AS program_title, p.description AS program_description, p.duration AS program_duration, p.image AS program_image
+                FROM learning_applications a
+                LEFT JOIN learning_programs p ON p.id = a.program_id';
+        $params = [];
+        if ($status !== null && $status !== '') {
+            $sql .= ' WHERE a.status = ?';
+            $params[] = $status;
+        }
+        $sql .= ' ORDER BY a.created_at DESC';
+        $stmt = dai_db()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    } catch (Throwable $e) {
+        lms_log('system', 'Failed to fetch learning_applications from DameosAI DB', ['error' => $e->getMessage()]);
+        return [];
+    }
+}
+
+function sync_learning_application_to_lms(array $app, bool $sendEmail = false): array
+{
+    $daiPdo = dai_db();
+    $lmsPdo = db();
+
+    $email = strtolower(trim((string) ($app['lms_email'] ?: $app['email'] ?? '')));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'Invalid email on learning application.'];
+    }
+
+    $name = trim((string) ($app['name'] ?? ''));
+    $firstName = trim((string) ($app['first_name'] ?? ''));
+    $lastName = trim((string) ($app['last_name'] ?? ''));
+    if ($name === '') {
+        $name = trim("{$firstName} {$lastName}") ?: $email;
+    }
+    if ($firstName === '') {
+        $parts = preg_split('/\s+/', $name, 2) ?: [$name];
+        $firstName = $parts[0];
+        $lastName = $lastName !== '' ? $lastName : ($parts[1] ?? '');
+    }
+
+    $rawPass = (string) ($app['lms_password'] ?? '');
+    if ($rawPass === '') {
+        $rawPass = bin2hex(random_bytes(8));
+    }
+    $bcryptHash = hash_password_secure($rawPass);
+
+    $existing = $daiPdo->prepare('SELECT id, password FROM users WHERE email = ? LIMIT 1');
+    $existing->execute([$email]);
+    $userRow = $existing->fetch();
+
+    if ($userRow) {
+        $userId = (string) $userRow['id'];
+        // Always ensure non-empty password is bcrypt encrypted
+        if (password_needs_bcrypt_rehash((string) $userRow['password'])) {
+            $daiPdo->prepare('UPDATE users SET password = ? WHERE id = ?')->execute([$bcryptHash, $userId]);
+        }
+        $daiPdo->prepare(
+            'UPDATE users SET name = COALESCE(NULLIF(name, ""), ?), first_name = COALESCE(NULLIF(first_name, ""), ?),
+             last_name = COALESCE(NULLIF(last_name, ""), ?), phone = COALESCE(NULLIF(phone, ""), ?),
+             profile_image = COALESCE(NULLIF(profile_image, ""), ?) WHERE id = ?'
+        )->execute([$name, $firstName, $lastName, $app['mobile'] ?? null, $app['profile_image'] ?? null, $userId]);
+    } else {
+        $userId = generate_user_id($daiPdo);
+        $daiPdo->prepare(
+            'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, status, profile_image)
+             VALUES (?, ?, ?, ?, ?, ?, ?, "user", "active", ?)'
+        )->execute([$userId, $name, $firstName, $lastName, $email, $app['mobile'] ?? null, $bcryptHash, $app['profile_image'] ?? null]);
+    }
+
+    // Ensure student role exists in LMS DB
+    $lmsPdo->prepare(
+        'INSERT INTO lms_user_roles (user_id, lms_role) VALUES (?, "student")
+         ON DUPLICATE KEY UPDATE lms_role = IF(lms_role = "teacher", "teacher", "student")'
+    )->execute([$userId]);
+
+    // Ensure matching course exists in LMS DB if program_title present
+    $courseTitle = trim((string) ($app['program_title'] ?? ''));
+    if ($courseTitle !== '') {
+        $cStmt = $lmsPdo->prepare('SELECT id FROM lms_courses WHERE title = ? LIMIT 1');
+        $cStmt->execute([$courseTitle]);
+        $courseId = (int) $cStmt->fetchColumn();
+        if ($courseId === 0) {
+            $adminRow = $daiPdo->query("SELECT id FROM users WHERE role = 'admin' LIMIT 1")->fetchColumn();
+            $teacherId = $adminRow ? (string) $adminRow : $userId;
+            $slug = unique_slug($lmsPdo, 'lms_courses', $courseTitle);
+            $lmsPdo->prepare(
+                'INSERT INTO lms_courses (teacher_id, title, slug, description, duration, thumbnail, status)
+                 VALUES (?, ?, ?, ?, ?, ?, "published")'
+            )->execute([$teacherId, $courseTitle, $slug, (string) ($app['program_description'] ?? ''), (string) ($app['program_duration'] ?? ''), $app['program_image'] ?? null]);
+            $courseId = (int) $lmsPdo->lastInsertId();
+        }
+        $lmsPdo->prepare('INSERT IGNORE INTO lms_enrollments (course_id, student_id) VALUES (?, ?)')->execute([$courseId, $userId]);
+        notify($lmsPdo, $userId, 'Course Enrolled', 'You have been enrolled in "' . $courseTitle . '".', 'success', 'student/my-courses.php');
+    }
+
+    if ($sendEmail) {
+        $body = '<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #E2E8F0;border-radius:12px;">'
+            . '<h2 style="color:#2563EB;margin-top:0">Welcome to DameosAI LMS</h2>'
+            . '<p>Hello ' . e($name) . ',</p>'
+            . '<p>Your learning account is ready' . ($courseTitle !== '' ? ' and you are enrolled in <strong>' . e($courseTitle) . '</strong>' : '') . '.</p>'
+            . '<p><a href="https://lms.dameosai.com" style="background:#2563EB;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600">Open LMS</a></p>'
+            . '<p style="color:#64748B;font-size:12px">DameosAI Learning Team</p></div>';
+        lms_send_notification_email($email, 'Your DameosAI LMS Account is Ready', $body);
+    }
+
+    lms_log('admin', 'Synced learning application to LMS', ['app_id' => $app['id'] ?? null, 'user_id' => $userId, 'email' => $email]);
+    return ['ok' => true, 'user_id' => $userId];
 }
 
 // =========================================================================

@@ -45,6 +45,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             notify($pdo, $studentId, 'Course Enrollment', 'You have been enrolled in a new course.', 'success', 'student/my-courses.php');
             flash('success', 'Student enrolled in course.');
         }
+    } elseif ($action === 'sync_learning_all') {
+        $apps = fetch_dai_learning_applications('accepted');
+        $synced = 0;
+        foreach ($apps as $app) {
+            $res = sync_learning_application_to_lms($app, true);
+            if (!empty($res['ok'])) {
+                $synced++;
+            }
+        }
+        flash('success', "Synced {$synced} approved student(s) from DameosAI Learning portal.");
     } elseif ($action === 'delete') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
@@ -84,6 +94,7 @@ foreach ($allUsers as $u) {
 }
 
 $allCourses = $pdo->query('SELECT id, title FROM lms_courses ORDER BY title')->fetchAll();
+$approvedApps = fetch_dai_learning_applications('accepted');
 
 $pageTitle = 'Students';
 $activeNav = 'students';
@@ -91,6 +102,13 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
 ?>
 <div class="page-header">
     <div><h1>Students</h1><p>Create, manage, and enroll student accounts from shared DameosAI users.</p></div>
+    <?php if ($approvedApps !== []): ?>
+    <form method="post" class="inline-form">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="sync_learning_all">
+        <button type="submit" class="btn btn-primary btn-sm">Sync <?= count($approvedApps) ?> Approved from DameosAI Learning</button>
+    </form>
+    <?php endif; ?>
 </div>
 
 <div class="grid-2">

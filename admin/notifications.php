@@ -15,18 +15,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($title === '' || $message === '') {
         flash('danger', 'Title and message are required.');
     } else {
-        $daiUsers = dai_db()->query("SELECT id, role FROM users WHERE status = 'active'")->fetchAll();
+        $sendEmail = !empty($_POST['send_email']);
+        $daiUsers = dai_db()->query("SELECT id, name, email, role FROM users WHERE status = 'active'")->fetchAll();
         $lmsRoles = fetch_lms_roles_map();
         $targets = [];
         foreach ($daiUsers as $du) {
             $role = strtolower((string) $du['role']) === 'admin' ? 'admin' : ($lmsRoles[(string) $du['id']]['lms_role'] ?? 'student');
             if ($audience === 'all' || ($audience === 'students' && $role === 'student') || ($audience === 'teachers' && $role === 'teacher')) {
-                $targets[] = (string) $du['id'];
+                $targets[] = $du;
             }
         }
-        foreach ($targets as $uid) {
-            notify($pdo, $uid, $title, $message, $type);
+        foreach ($targets as $du) {
+            notify($pdo, (string) $du['id'], $title, $message, $type);
+            if ($sendEmail && !empty($du['email'])) {
+                $body = '<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #E2E8F0;border-radius:12px;">'
+                    . '<h2 style="color:#2563EB;margin-top:0">' . e($title) . '</h2>'
+                    . '<p>Hello ' . e((string) $du['name']) . ',</p>'
+                    . '<p>' . nl2br(e($message)) . '</p>'
+                    . '<p style="color:#64748B;font-size:12px">DameosAI Learning Team</p></div>';
+                lms_send_notification_email((string) $du['email'], $title, $body);
+            }
         }
+        lms_log('admin', 'Sent broadcast notification', ['count' => count($targets), 'email' => $sendEmail, 'audience' => $audience]);
         flash('success', 'Notification sent to ' . count($targets) . ' user(s).');
     }
     redirect('admin/notifications.php');
@@ -72,6 +82,11 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
             </select>
         </div>
         <div class="form-group full"><label>Message</label><textarea class="form-control" name="message" required></textarea></div>
+        <div class="form-group full">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-weight:400">
+                <input type="checkbox" name="send_email" value="1"> Also send email via Learning mailbox (<code>SMTP_USER_LEARNING</code>)
+            </label>
+        </div>
         <div class="form-group full"><button type="submit" class="btn btn-primary">Send Notification</button></div>
     </form>
 </div>

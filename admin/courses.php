@@ -32,6 +32,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $status = in_array($_POST['status'] ?? '', ['draft', 'published', 'archived'], true) ? $_POST['status'] : 'draft';
         $pdo->prepare('UPDATE lms_courses SET status = ? WHERE id = ?')->execute([$status, $courseId]);
         flash('success', 'Course status updated.');
+    } elseif ($action === 'sync_programs') {
+        $programs = fetch_dai_learning_programs();
+        $added = 0;
+        foreach ($programs as $prog) {
+            $title = trim((string) ($prog['title'] ?? ''));
+            if ($title === '') {
+                continue;
+            }
+            $chk = $pdo->prepare('SELECT COUNT(*) FROM lms_courses WHERE title = ?');
+            $chk->execute([$title]);
+            if ((int) $chk->fetchColumn() > 0) {
+                continue;
+            }
+            $slug = unique_slug($pdo, 'lms_courses', $title);
+            $pdo->prepare(
+                'INSERT INTO lms_courses (teacher_id, title, slug, description, duration, thumbnail, status)
+                 VALUES (?, ?, ?, ?, ?, ?, "published")'
+            )->execute([(string) $user['id'], $title, $slug, (string) ($prog['description'] ?? ''), (string) ($prog['duration'] ?? ''), $prog['image'] ?? null]);
+            $added++;
+        }
+        flash('success', "Imported {$added} new course(s) from DameosAI Learning programs.");
     } elseif ($action === 'delete') {
         $courseId = (int) ($_POST['course_id'] ?? 0);
         $pdo->prepare('DELETE FROM lms_courses WHERE id = ?')->execute([$courseId]);
@@ -65,6 +86,11 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
 ?>
 <div class="page-header">
     <div><h1>Courses</h1><p>Create, publish, and oversee all LMS courses.</p></div>
+    <form method="post" class="inline-form">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="sync_programs">
+        <button type="submit" class="btn btn-secondary btn-sm">Sync Programs from DameosAI</button>
+    </form>
 </div>
 
 <div class="card">

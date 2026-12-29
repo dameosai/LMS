@@ -26,7 +26,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([$email, $email]);
             $user = $stmt->fetch();
 
+            // Fallback: if approved in DameosAI Admin Learning portal, sync into users with bcrypt
             if (!$user) {
+                try {
+                    $appStmt = $pdo->prepare(
+                        'SELECT a.*, p.title AS program_title, p.description AS program_description, p.duration AS program_duration, p.image AS program_image
+                         FROM learning_applications a
+                         LEFT JOIN learning_programs p ON p.id = a.program_id
+                         WHERE a.status = "accepted" AND (a.lms_email = ? OR a.email = ?)
+                         LIMIT 1'
+                    );
+                    $appStmt->execute([$email, $email]);
+                    $app = $appStmt->fetch();
+                    if ($app && !empty($app['lms_password']) && hash_equals((string) $app['lms_password'], $password)) {
+                        $sync = sync_learning_application_to_lms($app, false);
+                        if (!empty($sync['ok'])) {
+                            $uStmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+                            $uStmt->execute([(string) $sync['user_id']]);
+                            $user = $uStmt->fetch() ?: null;
+                        }
+                    }
+                } catch (Throwable $e) {
+                    lms_log('auth', 'Learning application login fallback error', ['error' => $e->getMessage()]);
+                }
+            }
+
+            if (!$user) {
+                lms_log('auth', 'Login failed - user not found', ['identity' => $email]);
                 $error = 'Invalid email or password.';
             } elseif (!empty($user['locked_until']) && $user['locked_until'] > date('Y-m-d H:i:s')) {
                 $mins = max(1, (int) ceil((strtotime((string) $user['locked_until']) - time()) / 60));
@@ -37,6 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $lockUntil = date('Y-m-d H:i:s', time() + 900);
                     $pdo->prepare('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?')
                         ->execute([$attempts, $lockUntil, (string) $user['id']]);
+                    lms_log('auth', 'Account locked due to failed attempts', ['user_id' => (string) $user['id']]);
                     $error = 'Too many failed attempts. Account locked for 15 minutes.';
                 } else {
                     $pdo->prepare('UPDATE users SET failed_attempts = ? WHERE id = ?')
@@ -46,9 +73,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (strtolower((string) ($user['status'] ?? 'active')) !== 'active') {
                 $error = 'Your account is currently ' . e((string) $user['status']) . '. Please contact the administrator.';
             } else {
-                // Reset failed attempts & transparently rehash legacy passwords to Argon2id
-                $targetAlgo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
-                if (password_needs_rehash((string) $user['password'], $targetAlgo)) {
+                // Reset failed attempts & enforce bcrypt hashing transparently on login
+                if (password_needs_bcrypt_rehash((string) $user['password'])) {
                     $pdo->prepare('UPDATE users SET password = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?')
                         ->execute([hash_password_secure($password), (string) $user['id']]);
                 } else {

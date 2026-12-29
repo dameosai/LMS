@@ -42,7 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     . '<p style="color:#64748B;font-size:12px">If you did not request this, you can safely ignore this email.</p>'
                     . '</div>';
 
-                lms_send_email($email, 'Reset Your Password - DameosAI LMS', $body, env('SMTP_USER_NO_REPLY', env('SMTP_USER_LEARNING')), 'DameosAI LMS');
+                lms_send_auth_email($email, 'Reset Your Password - DameosAI LMS', $body);
+                lms_log('auth', 'Password reset email dispatched', ['email' => $email]);
             }
 
             $message = 'If an active account matches that email, a password reset link has been sent.';
