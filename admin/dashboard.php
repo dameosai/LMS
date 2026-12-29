@@ -10,13 +10,14 @@ $lmsRoles = fetch_lms_roles_map();
 $totalStudents = 0;
 $totalTeachers = 0;
 foreach ($daiUsers as $du) {
-    if (strtolower((string) $du['role']) === 'admin') {
+    $uRole = strtolower((string) $du['role']);
+    if ($uRole === 'admin') {
         continue;
     }
-    $r = $lmsRoles[(string) $du['id']]['lms_role'] ?? 'student';
+    $r = in_array($uRole, ['teacher', 'student'], true) ? $uRole : ($lmsRoles[(string) $du['id']]['lms_role'] ?? '');
     if ($r === 'teacher') {
         $totalTeachers++;
-    } else {
+    } elseif ($r === 'student') {
         $totalStudents++;
     }
 }

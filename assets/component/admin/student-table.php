@@ -11,6 +11,7 @@ $showActions = $showActions ?? true;
             <tr>
                 <th>Name</th>
                 <th>Email</th>
+                <th>Role / Platform</th>
                 <th>Enrollments</th>
                 <th>Status</th>
                 <th>Joined</th>
@@ -19,11 +20,12 @@ $showActions = $showActions ?? true;
         </thead>
         <tbody>
         <?php if ($students === []): ?>
-            <tr><td colspan="<?= $showActions ? 6 : 5 ?>" class="text-muted">No students found.</td></tr>
+            <tr><td colspan="<?= $showActions ? 7 : 6 ?>" class="text-muted">No students found.</td></tr>
         <?php else: foreach ($students as $s): ?>
             <tr>
                 <td><strong><?= e($s['name']) ?></strong></td>
                 <td><?= e($s['email']) ?></td>
+                <td><span class="badge badge-info"><?= e((string) ($s['role'] ?? 'student')) ?></span> <span class="badge badge-neutral"><?= e((string) ($s['platform'] ?? 'lms')) ?></span></td>
                 <td><?= (int) ($s['enrollment_count'] ?? 0) ?></td>
                 <td><?= status_badge((string) $s['status']) ?></td>
                 <td><?= e(format_date($s['created_at'] ?? null)) ?></td>

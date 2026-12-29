@@ -9,27 +9,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
     $action = (string) ($_POST['action'] ?? '');
 
-    if ($action === 'create') {
-        $name = trim((string) ($_POST['name'] ?? ''));
-        $email = strtolower(trim((string) ($_POST['email'] ?? '')));
-        $password = (string) ($_POST['password'] ?? '');
-        $phone = trim((string) ($_POST['phone'] ?? ''));
-
-        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 8) {
-            flash('danger', 'Name, valid email, and password (min 8 chars) are required.');
-        } else {
-            try {
-                $parts = preg_split('/\s+/', $name, 2) ?: [$name];
-                $uid = generate_user_id(dai_db());
-                dai_db()->prepare(
-                    'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, status) VALUES (?, ?, ?, ?, ?, ?, ?, "user", "active")'
-                )->execute([$uid, $name, $parts[0], $parts[1] ?? '', $email, $phone !== '' ? $phone : null, hash_password_secure($password)]);
-                $pdo->prepare('INSERT INTO lms_user_roles (user_id, lms_role) VALUES (?, "student")')->execute([$uid]);
-                flash('success', 'Student account created in shared DameosAI users table.');
-            } catch (PDOException $e) {
-                flash('danger', 'Could not create student (email may already exist).');
+    if ($action === 'sync_single') {
+        $appId = (int) ($_POST['app_id'] ?? 0);
+        if ($appId > 0) {
+            $aStmt = dai_db()->prepare(
+                'SELECT a.*, p.title AS program_title, p.description AS program_description, p.duration AS program_duration, p.image AS program_image
+                 FROM learning_applications a
+                 LEFT JOIN learning_programs p ON p.id = a.program_id
+                 WHERE a.id = ? AND a.status = "accepted" LIMIT 1'
+            );
+            $aStmt->execute([$appId]);
+            $app = $aStmt->fetch();
+            if ($app) {
+                $res = sync_learning_application_to_lms($app, !empty($_POST['send_email']));
+                flash(!empty($res['ok']) ? 'success' : 'danger', !empty($res['ok']) ? 'Student synced from DameosAI Learning with role=student, platform=lms, and enrolled in applied course.' : (string) ($res['error'] ?? 'Sync failed.'));
             }
         }
+    } elseif ($action === 'sync_learning_all') {
+        $apps = fetch_dai_learning_applications('accepted');
+        $synced = 0;
+        foreach ($apps as $app) {
+            $res = sync_learning_application_to_lms($app, !empty($_POST['send_email']));
+            if (!empty($res['ok'])) {
+                $synced++;
+            }
+        }
+        flash('success', "Synced {$synced} approved student(s) from DameosAI Learning portal (role=student, platform=lms).");
     } elseif ($action === 'toggle_status') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
@@ -42,19 +47,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $courseId = (int) ($_POST['course_id'] ?? 0);
         if ($studentId !== '' && $courseId > 0) {
             $pdo->prepare('INSERT IGNORE INTO lms_enrollments (course_id, student_id) VALUES (?, ?)')->execute([$courseId, $studentId]);
-            notify($pdo, $studentId, 'Course Enrollment', 'You have been enrolled in a new course.', 'success', 'student/my-courses.php');
+            notify($pdo, $studentId, 'Course Enrollment', 'You have been enrolled in a new course.', 'success', 'student/my-courses');
             flash('success', 'Student enrolled in course.');
         }
-    } elseif ($action === 'sync_learning_all') {
-        $apps = fetch_dai_learning_applications('accepted');
-        $synced = 0;
-        foreach ($apps as $app) {
-            $res = sync_learning_application_to_lms($app, true);
-            if (!empty($res['ok'])) {
-                $synced++;
-            }
-        }
-        flash('success', "Synced {$synced} approved student(s) from DameosAI Learning portal.");
     } elseif ($action === 'delete') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
@@ -63,11 +58,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('success', 'Student removed from LMS.');
         }
     }
-    redirect('admin/students.php');
+    redirect('admin/students');
 }
 
+// Fetch approved learning applications directly from DameosAI DB
+$approvedApps = fetch_dai_learning_applications('accepted');
+
+// Fetch synced students from DameosAI users (role=student, platform=lms)
 $search = trim((string) ($_GET['q'] ?? ''));
-$sql = "SELECT id, name, email, phone, status, role, created_at FROM users WHERE role <> 'admin'";
+$sql = "SELECT id, name, email, phone, status, role, platform, created_at FROM users WHERE role = 'student' AND platform = 'lms'";
 $params = [];
 if ($search !== '') {
     $sql .= ' AND (name LIKE ? OR email LIKE ?)';
@@ -77,85 +76,117 @@ if ($search !== '') {
 $sql .= ' ORDER BY created_at DESC';
 $stmt = dai_db()->prepare($sql);
 $stmt->execute($params);
-$allUsers = $stmt->fetchAll();
+$students = $stmt->fetchAll();
 
-$lmsRoles = fetch_lms_roles_map();
+// Map existing users by email to mark synced status on learning_applications table
+$existingByEmail = [];
+foreach ($students as $st) {
+    $existingByEmail[strtolower((string) $st['email'])] = $st;
+}
+
 $enrollCounts = [];
 foreach ($pdo->query('SELECT student_id, COUNT(*) AS cnt FROM lms_enrollments GROUP BY student_id')->fetchAll() as $row) {
     $enrollCounts[(string) $row['student_id']] = (int) $row['cnt'];
 }
-$students = [];
-foreach ($allUsers as $u) {
-    if (($lmsRoles[(string) $u['id']]['lms_role'] ?? 'student') !== 'student') {
-        continue;
-    }
-    $u['enrollment_count'] = $enrollCounts[(string) $u['id']] ?? 0;
-    $students[] = $u;
+foreach ($students as &$st) {
+    $st['enrollment_count'] = $enrollCounts[(string) $st['id']] ?? 0;
 }
+unset($st);
 
 $allCourses = $pdo->query('SELECT id, title FROM lms_courses ORDER BY title')->fetchAll();
-$approvedApps = fetch_dai_learning_applications('accepted');
 
 $pageTitle = 'Students';
 $activeNav = 'students';
 require dirname(__DIR__) . '/assets/component/dashboard/header.php';
 ?>
 <div class="page-header">
-    <div><h1>Students</h1><p>Create, manage, and enroll student accounts from shared DameosAI users.</p></div>
+    <div>
+        <h1>Students</h1>
+        <p>Students come directly from DameosAI Learning Applications (<code>role = student</code>, <code>platform = lms</code>, bcrypt password, auto-enrolled in their applied course).</p>
+    </div>
     <?php if ($approvedApps !== []): ?>
     <form method="post" class="inline-form">
         <?= csrf_field() ?>
         <input type="hidden" name="action" value="sync_learning_all">
-        <button type="submit" class="btn btn-primary btn-sm">Sync <?= count($approvedApps) ?> Approved from DameosAI Learning</button>
+        <button type="submit" class="btn btn-primary btn-sm">Sync All Approved (<?= count($approvedApps) ?>)</button>
     </form>
     <?php endif; ?>
 </div>
 
-<div class="grid-2">
-    <div class="card">
-        <h2 class="card-title" style="margin-bottom:14px">Add Student</h2>
-        <form method="post">
-            <?= csrf_field() ?>
-            <input type="hidden" name="action" value="create">
-            <div class="form-group"><label>Full Name</label><input class="form-control" type="text" name="name" required></div>
-            <div class="form-group"><label>Email</label><input class="form-control" type="email" name="email" required></div>
-            <div class="form-group"><label>Phone</label><input class="form-control" type="text" name="phone"></div>
-            <div class="form-group"><label>Temporary Password</label><input class="form-control" type="password" name="password" minlength="8" required></div>
-            <button type="submit" class="btn btn-primary">Create Student</button>
-        </form>
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Approved DameosAI Learning Applications (<?= count($approvedApps) ?>)</h2>
     </div>
-
-    <div class="card">
-        <h2 class="card-title" style="margin-bottom:14px">Enroll Student in Course</h2>
-        <form method="post">
-            <?= csrf_field() ?>
-            <input type="hidden" name="action" value="enroll">
-            <div class="form-group">
-                <label>Student</label>
-                <select class="form-control" name="student_id" required>
-                    <option value="">Select student</option>
-                    <?php foreach ($students as $s): ?>
-                        <option value="<?= e((string) $s['id']) ?>"><?= e($s['name'] . ' (' . $s['email'] . ')') ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Course</label>
-                <select class="form-control" name="course_id" required>
-                    <option value="">Select course</option>
-                    <?php foreach ($allCourses as $c): ?>
-                        <option value="<?= (int) $c['id'] ?>"><?= e($c['title']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <button type="submit" class="btn btn-secondary">Enroll Student</button>
-        </form>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>LMS Email</th>
+                    <th>Applied Course</th>
+                    <th>Role / Platform</th>
+                    <th>LMS Status</th>
+                    <th class="text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php if ($approvedApps === []): ?>
+                <tr><td colspan="6" class="text-muted">No accepted learning applications found in DameosAI database.</td></tr>
+            <?php else: foreach ($approvedApps as $app):
+                $appEmail = strtolower(trim((string) ($app['lms_email'] ?: $app['email'])));
+                $isSynced = isset($existingByEmail[$appEmail]);
+            ?>
+                <tr>
+                    <td><strong><?= e($app['name'] ?: trim(($app['first_name'] ?? '') . ' ' . ($app['last_name'] ?? ''))) ?></strong><div class="text-muted" style="font-size:12px"><?= e($app['mobile'] ?? '') ?></div></td>
+                    <td><?= e($appEmail) ?></td>
+                    <td><?= e($app['program_title'] ?? '—') ?></td>
+                    <td><span class="badge badge-info">student</span> <span class="badge badge-neutral">lms</span></td>
+                    <td><?= $isSynced ? status_badge('active') : '<span class="badge badge-warning">Not Synced</span>' ?></td>
+                    <td class="text-right">
+                        <form method="post" class="inline-form">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="sync_single">
+                            <input type="hidden" name="app_id" value="<?= (int) $app['id'] ?>">
+                            <button type="submit" class="btn btn-secondary btn-sm"><?= $isSynced ? 'Re-sync' : 'Sync to LMS' ?></button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; endif; ?>
+            </tbody>
+        </table>
     </div>
 </div>
 
 <div class="card">
+    <h2 class="card-title" style="margin-bottom:14px">Manual Course Enrollment</h2>
+    <form method="post" class="form-grid">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="enroll">
+        <div class="form-group">
+            <label>Student</label>
+            <select class="form-control" name="student_id" required>
+                <option value="">Select synced student</option>
+                <?php foreach ($students as $s): ?>
+                    <option value="<?= e((string) $s['id']) ?>"><?= e($s['name'] . ' (' . $s['email'] . ')') ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Course</label>
+            <select class="form-control" name="course_id" required>
+                <option value="">Select course</option>
+                <?php foreach ($allCourses as $c): ?>
+                    <option value="<?= (int) $c['id'] ?>"><?= e($c['title']) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="form-group full"><button type="submit" class="btn btn-secondary btn-sm">Enroll Student</button></div>
+    </form>
+</div>
+
+<div class="card">
     <div class="card-header">
-        <h2 class="card-title">All Students (<?= count($students) ?>)</h2>
+        <h2 class="card-title">Active LMS Students (<?= count($students) ?>)</h2>
         <form method="get" class="filter-bar mb-0">
             <input class="form-control" type="search" name="q" value="<?= e($search) ?>" placeholder="Search students...">
             <button class="btn btn-secondary btn-sm" type="submit">Search</button>

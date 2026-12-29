@@ -214,7 +214,7 @@ function fetch_users_map(array $userIds): array
     }
     $placeholders = implode(',', array_fill(0, count($ids), '?'));
     $stmt = dai_db()->prepare(
-        "SELECT id, name, first_name, last_name, email, phone, role AS site_role, status, profile_image AS avatar, company_name, created_at
+        "SELECT id, name, first_name, last_name, email, phone, role AS site_role, platform, status, profile_image AS avatar, company_name, created_at
          FROM users WHERE id IN ({$placeholders})"
     );
     $stmt->execute($ids);
@@ -227,7 +227,7 @@ function fetch_users_map(array $userIds): array
 
 function fetch_lms_roles_map(): array
 {
-    $rows = db()->query('SELECT user_id, lms_role, bio FROM lms_user_roles')->fetchAll();
+    $rows = db()->query('SELECT user_id, lms_role, platform, bio FROM lms_user_roles')->fetchAll();
     $map = [];
     foreach ($rows as $row) {
         $map[(string) $row['user_id']] = $row;
@@ -237,8 +237,9 @@ function fetch_lms_roles_map(): array
 
 function resolve_lms_role(PDO $lmsPdo, array $userRow): string
 {
-    if (strtolower((string) ($userRow['role'] ?? $userRow['site_role'] ?? 'user')) === 'admin') {
-        return 'admin';
+    $siteRole = strtolower(trim((string) ($userRow['role'] ?? $userRow['site_role'] ?? 'user')));
+    if (in_array($siteRole, ['admin', 'teacher', 'student'], true)) {
+        return $siteRole;
     }
     $stmt = $lmsPdo->prepare('SELECT lms_role FROM lms_user_roles WHERE user_id = ? LIMIT 1');
     $stmt->execute([(string) $userRow['id']]);
@@ -253,7 +254,7 @@ function load_user_by_id(PDO $lmsPdo, string $userId): ?array
 {
     $stmt = dai_db()->prepare(
         'SELECT id, name, first_name, last_name, email, phone,
-                role AS site_role, status, profile_image AS avatar,
+                role AS site_role, platform, status, profile_image AS avatar,
                 company_name, created_at
          FROM users WHERE id = ? LIMIT 1'
     );
@@ -263,15 +264,19 @@ function load_user_by_id(PDO $lmsPdo, string $userId): ?array
         return null;
     }
 
-    $rStmt = $lmsPdo->prepare('SELECT lms_role, bio FROM lms_user_roles WHERE user_id = ? LIMIT 1');
+    $rStmt = $lmsPdo->prepare('SELECT lms_role, platform, bio FROM lms_user_roles WHERE user_id = ? LIMIT 1');
     $rStmt->execute([$userId]);
-    $roleRow = $rStmt->fetch() ?: ['lms_role' => null, 'bio' => null];
+    $roleRow = $rStmt->fetch() ?: ['lms_role' => null, 'platform' => null, 'bio' => null];
 
+    $siteRole = strtolower(trim((string) $user['site_role']));
     $user['lms_role'] = $roleRow['lms_role'];
     $user['bio'] = $roleRow['bio'];
-    $user['role'] = (strtolower((string) $user['site_role']) === 'admin')
-        ? 'admin'
+    $user['role'] = in_array($siteRole, ['admin', 'teacher', 'student'], true)
+        ? $siteRole
         : (in_array($roleRow['lms_role'] ?? '', ['admin', 'teacher', 'student'], true) ? $roleRow['lms_role'] : 'student');
+    $user['platform'] = $user['role'] === 'admin'
+        ? 'all'
+        : ((string) ($user['platform'] ?: ($roleRow['platform'] ?: 'lms')));
     return $user;
 }
 
@@ -637,7 +642,7 @@ function sync_learning_application_to_lms(array $app, bool $sendEmail = false): 
     }
     $bcryptHash = hash_password_secure($rawPass);
 
-    $existing = $daiPdo->prepare('SELECT id, password FROM users WHERE email = ? LIMIT 1');
+    $existing = $daiPdo->prepare('SELECT id, password, role FROM users WHERE email = ? LIMIT 1');
     $existing->execute([$email]);
     $userRow = $existing->fetch();
 
@@ -647,23 +652,27 @@ function sync_learning_application_to_lms(array $app, bool $sendEmail = false): 
         if (password_needs_bcrypt_rehash((string) $userRow['password'])) {
             $daiPdo->prepare('UPDATE users SET password = ? WHERE id = ?')->execute([$bcryptHash, $userId]);
         }
+        $existingRole = strtolower((string) ($userRow['role'] ?? 'user'));
+        $newRole = $existingRole === 'admin' ? 'admin' : ($existingRole === 'teacher' ? 'teacher' : 'student');
+        $newPlatform = $newRole === 'admin' ? 'all' : 'lms';
         $daiPdo->prepare(
-            'UPDATE users SET name = COALESCE(NULLIF(name, ""), ?), first_name = COALESCE(NULLIF(first_name, ""), ?),
+            'UPDATE users SET role = ?, platform = ?,
+             name = COALESCE(NULLIF(name, ""), ?), first_name = COALESCE(NULLIF(first_name, ""), ?),
              last_name = COALESCE(NULLIF(last_name, ""), ?), phone = COALESCE(NULLIF(phone, ""), ?),
              profile_image = COALESCE(NULLIF(profile_image, ""), ?) WHERE id = ?'
-        )->execute([$name, $firstName, $lastName, $app['mobile'] ?? null, $app['profile_image'] ?? null, $userId]);
+        )->execute([$newRole, $newPlatform, $name, $firstName, $lastName, $app['mobile'] ?? null, $app['profile_image'] ?? null, $userId]);
     } else {
         $userId = generate_user_id($daiPdo);
         $daiPdo->prepare(
-            'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, status, profile_image)
-             VALUES (?, ?, ?, ?, ?, ?, ?, "user", "active", ?)'
+            'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, platform, status, profile_image)
+             VALUES (?, ?, ?, ?, ?, ?, ?, "student", "lms", "active", ?)'
         )->execute([$userId, $name, $firstName, $lastName, $email, $app['mobile'] ?? null, $bcryptHash, $app['profile_image'] ?? null]);
     }
 
-    // Ensure student role exists in LMS DB
+    // Ensure student role + platform=lms exists in LMS DB
     $lmsPdo->prepare(
-        'INSERT INTO lms_user_roles (user_id, lms_role) VALUES (?, "student")
-         ON DUPLICATE KEY UPDATE lms_role = IF(lms_role = "teacher", "teacher", "student")'
+        'INSERT INTO lms_user_roles (user_id, lms_role, platform) VALUES (?, "student", "lms")
+         ON DUPLICATE KEY UPDATE lms_role = IF(lms_role = "teacher", "teacher", "student"), platform = IF(lms_role = "admin", "all", "lms")'
     )->execute([$userId]);
 
     // Ensure matching course exists in LMS DB if program_title present

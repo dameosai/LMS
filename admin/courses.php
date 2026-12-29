@@ -62,11 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $categories = $pdo->query('SELECT id, name FROM lms_categories ORDER BY name')->fetchAll();
-$teacherRoleIds = $pdo->query("SELECT user_id FROM lms_user_roles WHERE lms_role = 'teacher'")->fetchAll(PDO::FETCH_COLUMN);
-$teachers = array_values(array_filter(
-    fetch_users_map($teacherRoleIds),
-    static fn(array $u): bool => strtolower((string) ($u['status'] ?? 'active')) === 'active'
-));
+$teachers = dai_db()->query("SELECT id, name FROM users WHERE role = 'teacher' AND platform = 'lms' AND status = 'active' ORDER BY name")->fetchAll();
 $courses = $pdo->query(
     'SELECT c.*, cat.name AS category_name,
             (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS student_count

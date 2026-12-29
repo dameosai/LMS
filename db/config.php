@@ -254,6 +254,29 @@ function lms_connect_pdo(string $prefix, string $label): PDO
     }
 }
 
+function lms_ensure_dai_users_schema(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $cols = $pdo->query("SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME IN ('role', 'platform')")->fetchAll(PDO::FETCH_KEY_PAIR);
+        if (isset($cols['role']) && (!str_contains(strtolower((string) $cols['role']), 'teacher') || !str_contains(strtolower((string) $cols['role']), 'student'))) {
+            $pdo->exec("ALTER TABLE users MODIFY COLUMN role ENUM('admin','user','teacher','student') NOT NULL DEFAULT 'user'");
+        }
+        if (!isset($cols['platform'])) {
+            $pdo->exec("ALTER TABLE users ADD COLUMN platform VARCHAR(30) NOT NULL DEFAULT 'all' AFTER role");
+            $pdo->exec("UPDATE users SET platform = 'all' WHERE role = 'admin'");
+            $pdo->exec("UPDATE users SET platform = 'lms' WHERE role IN ('teacher','student')");
+            $pdo->exec("UPDATE users SET platform = 'dameosai' WHERE role = 'user'");
+        }
+    } catch (Throwable $e) {
+        lms_log('system', 'DameosAI users role/platform schema check failed', ['error' => $e->getMessage()]);
+    }
+}
+
 function dai_db(): PDO
 {
     static $pdo = null;
@@ -261,6 +284,9 @@ function dai_db(): PDO
         return $pdo;
     }
     $pdo = lms_connect_pdo('DAI_DB', 'DameosAI');
+    if (AUTO_MIGRATE) {
+        lms_ensure_dai_users_schema($pdo);
+    }
     return $pdo;
 }
 
@@ -291,6 +317,15 @@ function lms_ensure_schema(PDO $pdo): void
 
     $exists = $pdo->query("SHOW TABLES LIKE 'lms_courses'")->fetchColumn();
     if ($exists !== false) {
+        try {
+            $hasPlatform = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lms_user_roles' AND COLUMN_NAME = 'platform'")->fetchColumn();
+            if (!(int) $hasPlatform) {
+                $pdo->exec("ALTER TABLE lms_user_roles ADD COLUMN platform VARCHAR(30) NOT NULL DEFAULT 'lms' AFTER lms_role");
+                $pdo->exec("UPDATE lms_user_roles SET platform = 'all' WHERE lms_role = 'admin'");
+            }
+        } catch (Throwable $e) {
+            lms_log('system', 'lms_user_roles platform migration check failed', ['error' => $e->getMessage()]);
+        }
         return;
     }
 
@@ -298,6 +333,7 @@ function lms_ensure_schema(PDO $pdo): void
         "CREATE TABLE IF NOT EXISTS lms_user_roles (
             user_id VARCHAR(20) NOT NULL PRIMARY KEY,
             lms_role ENUM('admin','teacher','student') NOT NULL DEFAULT 'student',
+            platform VARCHAR(30) NOT NULL DEFAULT 'lms',
             bio TEXT NULL,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
