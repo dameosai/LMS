@@ -5,7 +5,7 @@ declare(strict_types=1);
 <div class="course-card">
     <div class="course-thumb">
         <?php if (!empty($course['thumbnail'])): ?>
-            <img src="<?= e(url((string) $course['thumbnail'])) ?>" alt="<?= e($course['title']) ?>">
+            <img src="<?= e(media_url((string) $course['thumbnail'])) ?>" alt="<?= e($course['title']) ?>">
         <?php else: ?>
             <?= e(initials((string) $course['title'])) ?>
         <?php endif; ?>

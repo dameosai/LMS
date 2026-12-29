@@ -1,5 +1,5 @@
 # DameosAI LMS Apache Configuration
-Options -Indexes
+Options -Indexes -MultiViews
 
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
@@ -15,7 +15,25 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
+    # Protect internal directories and files
     RewriteRule ^(md|db)/ - [F,L]
     RewriteRule ^agents\.md$ - [F,L]
     RewriteRule ^uploads/.*\.(php|phtml|phar|php[0-9]|cgi|pl|py|sh|exe)$ - [F,L,NC]
+
+    # Redirect external GET/HEAD requests from *.php to extensionless URLs
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
+    RewriteCond %1 !^index$ [NC]
+    RewriteRule ^ /%1 [R=301,L,NE]
+
+    # Redirect /index.php to /
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s/+index\.php[\s?] [NC]
+    RewriteRule ^ / [R=301,L,NE]
+
+    # Internally rewrite extensionless URLs to matching .php files
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^(.+?)/?$ $1.php [L]
 </IfModule>

@@ -100,7 +100,33 @@ define('APP_NAME', env('LMS_APP_NAME', env('APP_NAME', 'DameosAI LMS')));
 define('APP_ENV', env('APP_ENV', 'production'));
 define('APP_DEBUG', filter_var(env('APP_DEBUG', 'false'), FILTER_VALIDATE_BOOLEAN));
 define('AUTO_MIGRATE', filter_var(env('LMS_AUTO_MIGRATE', 'true'), FILTER_VALIDATE_BOOLEAN));
-define('UPLOAD_ROOT', LMS_ROOT . DIRECTORY_SEPARATOR . 'uploads');
+
+// All LMS uploads live outside public web root in /home/sites/31a/f/ff536b85a5/uploads/lms
+$uploadDir = rtrim(trim((string) env('LMS_UPLOAD_DIR', '/home/sites/31a/f/ff536b85a5/uploads/lms')), '/\\');
+define('UPLOAD_ROOT', $uploadDir);
+$lmsUploadFolders = [
+    'logo',
+    'profile-images',
+    'course-thumbnails',
+    'course-content/videos',
+    'course-content/documents',
+    'course-content/presentations',
+    'course-content/resources',
+    'assignments/attachments',
+    'assignments/submissions',
+    'quizzes/attachments',
+    'certificates',
+    'temporary',
+];
+if (is_dir(dirname(UPLOAD_ROOT)) && is_writable(dirname(UPLOAD_ROOT))) {
+    foreach ($lmsUploadFolders as $sub) {
+        $dirPath = UPLOAD_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $sub);
+        if (!is_dir($dirPath)) {
+            @mkdir($dirPath, 0750, true);
+        }
+    }
+}
+
 define('LMS_JWT_COOKIE', env('LMS_JWT_COOKIE', 'dameosai_lms_jwt'));
 define('DAMEOSAI_JWT_COOKIE', 'dameosai_jwt');
 define('JWT_SECRET', (string) env('JWT_SECRET', ''));
@@ -148,7 +174,7 @@ if ($configuredBase !== '') {
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
     $scheme = $isHttps ? 'https' : 'http';
-    $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? parse_url(LMS_SITE_URL, PHP_URL_HOST) ?? '');
     $scriptDir = str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '')));
     $basePath = rtrim((string) preg_replace('#/(auth|admin|teacher|student)(/.*)?$#', '', $scriptDir), '/');
     define('APP_BASE_PATH', $basePath);
@@ -468,8 +494,11 @@ function lms_ensure_schema(PDO $pdo): void
 
     $defaults = [
         'site_name' => APP_NAME,
-        'support_email' => (string) env('SMTP_USER_SUPPORT', 'support@dameosai.com'),
+        'support_email' => (string) env('SMTP_USER_SUPPORT', ''),
         'certificate_signature' => 'DameosAI Academic Director',
+        'site_logo_light' => '',
+        'site_logo_dark' => '',
+        'site_favicon' => '',
     ];
     $stmt = $pdo->prepare('INSERT IGNORE INTO lms_settings (setting_key, setting_value) VALUES (?, ?)');
     foreach ($defaults as $k => $v) {

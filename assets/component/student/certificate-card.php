@@ -3,8 +3,9 @@ declare(strict_types=1);
 /** @var array $certificate */
 ?>
 <div class="certificate-card">
+    <div style="margin-bottom:10px;display:flex;justify-content:center"><?= render_brand_logo('light', 38) ?></div>
     <div class="text-muted" style="text-transform:uppercase;letter-spacing:0.08em;font-size:12px;margin-bottom:8px">
-        <?= e(APP_NAME) ?> · Certificate of Completion
+        Certificate of Completion
     </div>
     <h2 style="margin-bottom:6px;color:var(--secondary)"><?= e($certificate['student_name']) ?></h2>
     <p class="text-muted" style="margin-bottom:10px">has successfully completed the course</p>

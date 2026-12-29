@@ -70,7 +70,7 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
             <p><?= nl2br(e($sub['submission_text'])) ?></p>
         <?php endif; ?>
         <?php if (!empty($sub['file_path'])): ?>
-            <p><a class="btn btn-secondary btn-sm" href="<?= e(url((string) $sub['file_path'])) ?>" target="_blank" rel="noopener">Download Submission</a></p>
+            <p><a class="btn btn-secondary btn-sm" href="<?= e(media_url((string) $sub['file_path'])) ?>" target="_blank" rel="noopener">Download Submission</a></p>
         <?php endif; ?>
         <form method="post" class="form-grid" style="margin-top:12px">
             <?= csrf_field() ?>

@@ -84,7 +84,7 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
         </div>
         <p><?= nl2br(e((string) ($a['instructions'] ?? ''))) ?></p>
         <?php if (!empty($a['attachment_path'])): ?>
-            <p><a class="btn btn-secondary btn-sm" href="<?= e(url((string) $a['attachment_path'])) ?>" target="_blank" rel="noopener">Download Instructions File</a></p>
+            <p><a class="btn btn-secondary btn-sm" href="<?= e(media_url((string) $a['attachment_path'])) ?>" target="_blank" rel="noopener">Download Instructions File</a></p>
         <?php endif; ?>
 
         <?php if ($a['marks_obtained'] !== null): ?>

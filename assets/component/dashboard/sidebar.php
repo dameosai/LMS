@@ -76,8 +76,7 @@ $navGroups = match ($role) {
 ?>
 <aside class="sidebar" data-sidebar aria-label="Sidebar navigation">
     <a class="sidebar-brand" href="<?= e(dashboard_url_for_role($role)) ?>">
-        <span class="brand-mark">D</span>
-        <span><?= e(APP_NAME) ?></span>
+        <?= render_brand_logo('light', 34) ?>
     </a>
     <nav class="sidebar-nav">
         <?php foreach ($navGroups as $groupLabel => $items): ?>
@@ -99,7 +98,7 @@ $navGroups = match ($role) {
     <div class="sidebar-footer">
         <span class="avatar">
             <?php if (!empty($user['avatar'])): ?>
-                <img src="<?= e(url((string) $user['avatar'])) ?>" alt="<?= e($user['name']) ?>">
+                <img src="<?= e(media_url((string) $user['avatar'])) ?>" alt="<?= e($user['name']) ?>">
             <?php else: ?>
                 <?= e(initials((string) $user['name'])) ?>
             <?php endif; ?>

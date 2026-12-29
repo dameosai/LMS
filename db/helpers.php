@@ -781,6 +781,57 @@ function initials(string $name): string
 // =========================================================================
 // Secure File Upload Helper
 // =========================================================================
+function media_url(?string $path): string
+{
+    $raw = str_replace('\\', '/', trim((string) ($path ?? '')));
+    if ($raw === '') {
+        return '';
+    }
+    if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://')) {
+        return $raw;
+    }
+    $rel = ltrim((string) preg_replace('#^uploads/#', '', $raw), '/');
+    return url('?file=' . rawurlencode($rel));
+}
+
+function get_branding(): array
+{
+    static $branding = null;
+    if (is_array($branding)) {
+        return $branding;
+    }
+    $branding = ['logo_light' => '', 'logo_dark' => '', 'favicon' => ''];
+    try {
+        $pdo = db();
+        $branding['logo_light'] = get_setting($pdo, 'site_logo_light', '');
+        $branding['logo_dark'] = get_setting($pdo, 'site_logo_dark', '');
+        $branding['favicon'] = get_setting($pdo, 'site_favicon', '');
+    } catch (Throwable $e) {
+        // DB unavailable; keep empty defaults
+    }
+    return $branding;
+}
+
+function render_brand_logo(string $variant = 'light', int $height = 36): string
+{
+    $b = get_branding();
+    $path = $variant === 'dark'
+        ? ($b['logo_dark'] ?: $b['logo_light'])
+        : ($b['logo_light'] ?: $b['logo_dark']);
+
+    if ($path !== '') {
+        return '<img src="' . e(media_url($path)) . '" alt="' . e(APP_NAME) . '" style="height:' . $height . 'px;width:auto;max-width:190px;object-fit:contain">';
+    }
+
+    $fallback = $variant === 'dark' ? 'assets/logo/logo-white.png' : 'assets/logo/logo.png';
+    $absFallback = LMS_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $fallback);
+    if (is_file($absFallback) && filesize($absFallback) > 0) {
+        return '<img src="' . e(url($fallback)) . '" alt="' . e(APP_NAME) . '" style="height:' . $height . 'px;width:auto;max-width:190px;object-fit:contain">';
+    }
+
+    return '<span class="brand-mark">D</span>';
+}
+
 function handle_upload(
     array $file,
     string $subdir,
@@ -824,7 +875,7 @@ function handle_upload(
         return ['ok' => false, 'error' => 'Could not save uploaded file.'];
     }
 
-    return ['ok' => true, 'path' => 'uploads/' . $cleanSubdir . '/' . $filename, 'mime' => $mime];
+    return ['ok' => true, 'path' => $cleanSubdir . '/' . $filename, 'mime' => $mime];
 }
 
 // =========================================================================

@@ -6,6 +6,8 @@ declare(strict_types=1);
 $pageTitle = $pageTitle ?? 'Dashboard';
 $user = $user ?? current_user() ?? ['id' => 0, 'name' => 'User', 'role' => 'student', 'avatar' => null];
 $activeNav = $activeNav ?? '';
+$branding = get_branding();
+$faviconUrl = $branding['favicon'] !== '' ? media_url($branding['favicon']) : '';
 $unreadCount = 0;
 if (!empty($user['id'])) {
     try {
@@ -23,6 +25,7 @@ $profileHref = $user['role'] === 'admin' ? 'admin/settings.php' : ($user['role']
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($pageTitle) ?> · <?= e(APP_NAME) ?></title>
+    <?php if ($faviconUrl !== ''): ?><link rel="icon" href="<?= e($faviconUrl) ?>"><?php endif; ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">

@@ -78,14 +78,14 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
     <div class="card">
         <?php if ($lesson['content_type'] === 'video' && !empty($lesson['file_path'])): ?>
             <video controls style="width:100%;border-radius:10px;margin-bottom:16px;background:#000">
-                <source src="<?= e(url((string) $lesson['file_path'])) ?>">
+                <source src="<?= e(media_url((string) $lesson['file_path'])) ?>">
             </video>
         <?php elseif (!empty($lesson['content_url'])): ?>
             <p><a class="btn btn-primary btn-sm" href="<?= e((string) $lesson['content_url']) ?>" target="_blank" rel="noopener noreferrer">Open Lesson Resource</a></p>
         <?php endif; ?>
 
         <?php if (!empty($lesson['file_path']) && $lesson['content_type'] !== 'video'): ?>
-            <p><a class="btn btn-secondary btn-sm" href="<?= e(url((string) $lesson['file_path'])) ?>" target="_blank" rel="noopener">Download Attachment</a></p>
+            <p><a class="btn btn-secondary btn-sm" href="<?= e(media_url((string) $lesson['file_path'])) ?>" target="_blank" rel="noopener">Download Attachment</a></p>
         <?php endif; ?>
 
         <div><?= nl2br(e((string) ($lesson['description'] ?? 'No written notes for this lesson.'))) ?></div>
