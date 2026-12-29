@@ -7,15 +7,21 @@ $pdo = db();
 $tid = (string) $user['id'];
 
 $stmt = $pdo->prepare(
-    'SELECT u.id, u.name, u.email, c.id AS course_id, c.title AS course_title, e.enrolled_at, e.status
+    'SELECT e.student_id AS id, c.id AS course_id, c.title AS course_title, e.enrolled_at, e.status
      FROM lms_enrollments e
      INNER JOIN lms_courses c ON c.id = e.course_id
-     INNER JOIN users u ON u.id = e.student_id
      WHERE c.teacher_id = ?
      ORDER BY e.enrolled_at DESC'
 );
 $stmt->execute([$tid]);
 $rows = $stmt->fetchAll();
+$uMap = fetch_users_map(array_column($rows, 'id'));
+foreach ($rows as &$r) {
+    $u = $uMap[(string) $r['id']] ?? null;
+    $r['name'] = $u['name'] ?? 'Unknown';
+    $r['email'] = $u['email'] ?? '—';
+}
+unset($r);
 
 $pageTitle = 'Students';
 $activeNav = 'students';

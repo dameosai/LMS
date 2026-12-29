@@ -5,9 +5,25 @@ require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('admin');
 $pdo = db();
 
+$daiUsers = dai_db()->query("SELECT id, role FROM users")->fetchAll();
+$lmsRoles = fetch_lms_roles_map();
+$totalStudents = 0;
+$totalTeachers = 0;
+foreach ($daiUsers as $du) {
+    if (strtolower((string) $du['role']) === 'admin') {
+        continue;
+    }
+    $r = $lmsRoles[(string) $du['id']]['lms_role'] ?? 'student';
+    if ($r === 'teacher') {
+        $totalTeachers++;
+    } else {
+        $totalStudents++;
+    }
+}
+
 $cards = [
-    ['label' => 'Total Students', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM users u LEFT JOIN lms_user_roles r ON r.user_id = u.id WHERE u.role <> 'admin' AND COALESCE(r.lms_role, 'student') = 'student'")->fetchColumn()],
-    ['label' => 'Total Teachers', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM lms_user_roles WHERE lms_role = 'teacher'")->fetchColumn()],
+    ['label' => 'Total Students', 'value' => $totalStudents],
+    ['label' => 'Total Teachers', 'value' => $totalTeachers],
     ['label' => 'Total Courses', 'value' => (int) $pdo->query('SELECT COUNT(*) FROM lms_courses')->fetchColumn()],
     ['label' => 'Total Lessons', 'value' => (int) $pdo->query('SELECT COUNT(*) FROM lms_lessons')->fetchColumn()],
     ['label' => 'Active Assignments', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM lms_assignments WHERE status = 'published'")->fetchColumn()],
@@ -15,24 +31,32 @@ $cards = [
 ];
 
 $courses = $pdo->query(
-    'SELECT c.*, cat.name AS category_name, u.name AS teacher_name,
+    'SELECT c.*, cat.name AS category_name,
             (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS student_count
      FROM lms_courses c
      LEFT JOIN lms_categories cat ON cat.id = c.category_id
-     LEFT JOIN users u ON u.id = c.teacher_id
      ORDER BY c.created_at DESC
      LIMIT 8'
 )->fetchAll();
 
 $submissions = $pdo->query(
-    'SELECT s.submitted_at, s.status, u.name AS student_name, a.title AS assignment_title, c.title AS course_title
+    'SELECT s.student_id, s.submitted_at, s.status, a.title AS assignment_title, c.title AS course_title
      FROM lms_assignment_submissions s
-     INNER JOIN users u ON u.id = s.student_id
      INNER JOIN lms_assignments a ON a.id = s.assignment_id
      INNER JOIN lms_courses c ON c.id = a.course_id
      ORDER BY s.submitted_at DESC
      LIMIT 8'
 )->fetchAll();
+
+$uMap = fetch_users_map(array_merge(array_column($courses, 'teacher_id'), array_column($submissions, 'student_id')));
+foreach ($courses as &$c) {
+    $c['teacher_name'] = $uMap[(string) $c['teacher_id']]['name'] ?? '—';
+}
+unset($c);
+foreach ($submissions as &$sub) {
+    $sub['student_name'] = $uMap[(string) $sub['student_id']]['name'] ?? 'Unknown';
+}
+unset($sub);
 
 $pageTitle = 'Admin Dashboard';
 $activeNav = 'dashboard';

@@ -6,13 +6,17 @@ $user = require_role('admin');
 $pdo = db();
 
 $submissions = $pdo->query(
-    'SELECT s.*, u.name AS student_name, a.title AS assignment_title, a.max_marks, c.title AS course_title
+    'SELECT s.*, a.title AS assignment_title, a.max_marks, c.title AS course_title
      FROM lms_assignment_submissions s
-     INNER JOIN users u ON u.id = s.student_id
      INNER JOIN lms_assignments a ON a.id = s.assignment_id
      INNER JOIN lms_courses c ON c.id = a.course_id
      ORDER BY s.submitted_at DESC'
 )->fetchAll();
+$uMap = fetch_users_map(array_column($submissions, 'student_id'));
+foreach ($submissions as &$sub) {
+    $sub['student_name'] = $uMap[(string) $sub['student_id']]['name'] ?? 'Unknown';
+}
+unset($sub);
 
 $pageTitle = 'Submissions';
 $activeNav = 'submissions';

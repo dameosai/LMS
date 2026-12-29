@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($password !== $confirm) {
             $error = 'Passwords do not match.';
         } else {
-            $pdo = db();
+            $pdo = dai_db();
             $hashed = hash('sha256', $token);
             $stmt = $pdo->prepare('SELECT email FROM password_resets WHERE token = ? AND expires_at >= NOW() LIMIT 1');
             $stmt->execute([$hashed]);

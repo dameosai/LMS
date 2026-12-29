@@ -41,15 +41,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $categories = $pdo->query('SELECT id, name FROM lms_categories ORDER BY name')->fetchAll();
-$teachers = $pdo->query("SELECT u.id, u.name FROM users u INNER JOIN lms_user_roles r ON r.user_id = u.id WHERE r.lms_role = 'teacher' AND u.status = 'active' ORDER BY u.name")->fetchAll();
+$teacherRoleIds = $pdo->query("SELECT user_id FROM lms_user_roles WHERE lms_role = 'teacher'")->fetchAll(PDO::FETCH_COLUMN);
+$teachers = array_values(array_filter(
+    fetch_users_map($teacherRoleIds),
+    static fn(array $u): bool => strtolower((string) ($u['status'] ?? 'active')) === 'active'
+));
 $courses = $pdo->query(
-    'SELECT c.*, cat.name AS category_name, u.name AS teacher_name,
+    'SELECT c.*, cat.name AS category_name,
             (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS student_count
      FROM lms_courses c
      LEFT JOIN lms_categories cat ON cat.id = c.category_id
-     LEFT JOIN users u ON u.id = c.teacher_id
      ORDER BY c.created_at DESC'
 )->fetchAll();
+$cTeacherMap = fetch_users_map(array_column($courses, 'teacher_id'));
+foreach ($courses as &$c) {
+    $c['teacher_name'] = $cTeacherMap[(string) $c['teacher_id']]['name'] ?? '—';
+}
+unset($c);
 
 $pageTitle = 'Courses';
 $activeNav = 'courses';

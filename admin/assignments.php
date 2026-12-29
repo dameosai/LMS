@@ -6,13 +6,17 @@ $user = require_role('admin');
 $pdo = db();
 
 $assignments = $pdo->query(
-    'SELECT a.*, c.title AS course_title, u.name AS teacher_name,
+    'SELECT a.*, c.title AS course_title,
             (SELECT COUNT(*) FROM lms_assignment_submissions s WHERE s.assignment_id = a.id) AS submission_count
      FROM lms_assignments a
      INNER JOIN lms_courses c ON c.id = a.course_id
-     INNER JOIN users u ON u.id = a.teacher_id
      ORDER BY a.created_at DESC'
 )->fetchAll();
+$uMap = fetch_users_map(array_column($assignments, 'teacher_id'));
+foreach ($assignments as &$a) {
+    $a['teacher_name'] = $uMap[(string) $a['teacher_id']]['name'] ?? '—';
+}
+unset($a);
 
 $pageTitle = 'Assignments';
 $activeNav = 'assignments';

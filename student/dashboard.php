@@ -7,20 +7,21 @@ $pdo = db();
 $sid = (string) $user['id'];
 
 $stmt = $pdo->prepare(
-    'SELECT c.*, cat.name AS category_name, u.name AS teacher_name
+    'SELECT c.*, cat.name AS category_name
      FROM lms_enrollments e
      INNER JOIN lms_courses c ON c.id = e.course_id
      LEFT JOIN lms_categories cat ON cat.id = c.category_id
-     LEFT JOIN users u ON u.id = c.teacher_id
      WHERE e.student_id = ?
      ORDER BY e.enrolled_at DESC'
 );
 $stmt->execute([$sid]);
 $courses = $stmt->fetchAll();
+$tMap = fetch_users_map(array_column($courses, 'teacher_id'));
 
 $completedLessons = 0;
 $completedCourses = 0;
 foreach ($courses as &$course) {
+    $course['teacher_name'] = $tMap[(string) $course['teacher_id']]['name'] ?? '';
     $prog = get_course_progress($pdo, $sid, (int) $course['id']);
     $course['progress_percent'] = $prog['percent'];
     $completedLessons += $prog['completed'];

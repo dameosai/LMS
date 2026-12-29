@@ -31,15 +31,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('admin/certificates.php');
 }
 
-$students = $pdo->query("SELECT u.id, u.name, u.email FROM users u LEFT JOIN lms_user_roles r ON r.user_id = u.id WHERE u.role <> 'admin' AND COALESCE(r.lms_role, 'student') = 'student' ORDER BY u.name")->fetchAll();
+$lmsRoles = fetch_lms_roles_map();
+$allDaiUsers = dai_db()->query("SELECT id, name, email, role FROM users ORDER BY name")->fetchAll();
+$students = array_values(array_filter($allDaiUsers, static function (array $u) use ($lmsRoles): bool {
+    return strtolower((string) $u['role']) !== 'admin' && ($lmsRoles[(string) $u['id']]['lms_role'] ?? 'student') === 'student';
+}));
 $courses = $pdo->query('SELECT id, title FROM lms_courses ORDER BY title')->fetchAll();
 $certificates = $pdo->query(
-    'SELECT cert.*, u.name AS student_name, c.title AS course_title
+    'SELECT cert.*, c.title AS course_title
      FROM lms_certificates cert
-     INNER JOIN users u ON u.id = cert.student_id
      INNER JOIN lms_courses c ON c.id = cert.course_id
      ORDER BY cert.issued_at DESC'
 )->fetchAll();
+$certUsers = fetch_users_map(array_column($certificates, 'student_id'));
+foreach ($certificates as &$cert) {
+    $cert['student_name'] = $certUsers[(string) $cert['student_id']]['name'] ?? 'Unknown';
+}
+unset($cert);
 
 $pageTitle = 'Certificates';
 $activeNav = 'certificates';

@@ -8,7 +8,7 @@ $verified = false;
 $message = 'Please open the activation link sent to your email.';
 
 if ($token !== '') {
-    $pdo = db();
+    $pdo = dai_db();
     $stmt = $pdo->prepare('SELECT id FROM users WHERE activation_token = ? LIMIT 1');
     $stmt->execute([$token]);
     $uid = $stmt->fetchColumn();

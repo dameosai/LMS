@@ -7,15 +7,19 @@ $pdo = db();
 $sid = (string) $user['id'];
 
 $cStmt = $pdo->prepare(
-    'SELECT c.id, c.title, c.description, u.name AS teacher_name
+    'SELECT c.id, c.title, c.description, c.teacher_id
      FROM lms_enrollments e
      INNER JOIN lms_courses c ON c.id = e.course_id
-     LEFT JOIN users u ON u.id = c.teacher_id
      WHERE e.student_id = ?
      ORDER BY e.enrolled_at DESC'
 );
 $cStmt->execute([$sid]);
 $courses = $cStmt->fetchAll();
+$tMap = fetch_users_map(array_column($courses, 'teacher_id'));
+foreach ($courses as &$c) {
+    $c['teacher_name'] = $tMap[(string) $c['teacher_id']]['name'] ?? '';
+}
+unset($c);
 
 $courseId = (int) ($_GET['course_id'] ?? ($courses[0]['id'] ?? 0));
 $selectedCourse = null;

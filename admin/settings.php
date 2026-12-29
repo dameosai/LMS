@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'password') {
         $current = (string) ($_POST['current_password'] ?? '');
         $new = (string) ($_POST['new_password'] ?? '');
-        $stmt = $pdo->prepare('SELECT password FROM users WHERE id = ?');
+        $stmt = dai_db()->prepare('SELECT password FROM users WHERE id = ?');
         $stmt->execute([(string) $user['id']]);
         $hash = (string) $stmt->fetchColumn();
 
@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (strlen($new) < 8) {
             flash('danger', 'New password must be at least 8 characters.');
         } else {
-            $pdo->prepare('UPDATE users SET password = ? WHERE id = ?')
+            dai_db()->prepare('UPDATE users SET password = ? WHERE id = ?')
                 ->execute([hash_password_secure($new), (string) $user['id']]);
             flash('success', 'Password updated.');
         }

@@ -106,10 +106,36 @@ define('DAMEOSAI_JWT_COOKIE', 'dameosai_jwt');
 define('JWT_SECRET', (string) env('JWT_SECRET', ''));
 define('JWT_EXPIRATION', max(300, (int) env('JWT_EXPIRATION', '86400')));
 
-// Centralized logging outside public directory when available
+// Centralized role-based logging outside public directory (`lms_auth.log`, `lms_admin.log`, `lms_teacher.log`, `lms_student.log`)
 $centralLogDir = rtrim(trim((string) env('DAMEOSAI_LOG_DIR', '/home/sites/31a/f/ff536b85a5/logs')), '/\\');
-if (is_dir($centralLogDir) && is_writable($centralLogDir)) {
-    ini_set('error_log', $centralLogDir . DIRECTORY_SEPARATOR . 'lms.log');
+if (!is_dir($centralLogDir)) {
+    @mkdir($centralLogDir, 0750, true);
+}
+define('LMS_LOG_DIR', $centralLogDir);
+
+$scriptPathForLog = strtolower((string) (parse_url((string) ($_SERVER['SCRIPT_NAME'] ?? ''), PHP_URL_PATH) ?: ''));
+$lmsLogChannel = str_contains($scriptPathForLog, '/auth/') ? 'auth'
+    : (str_contains($scriptPathForLog, '/admin/') ? 'admin'
+    : (str_contains($scriptPathForLog, '/teacher/') ? 'teacher'
+    : (str_contains($scriptPathForLog, '/student/') ? 'student' : 'system')));
+define('LMS_LOG_FILE', LMS_LOG_DIR . DIRECTORY_SEPARATOR . "lms_{$lmsLogChannel}.log");
+
+if (is_dir(LMS_LOG_DIR) && is_writable(LMS_LOG_DIR)) {
+    ini_set('error_log', LMS_LOG_FILE);
+}
+
+function lms_log(string $channel, string $message, array $context = []): void
+{
+    $allowed = ['auth', 'admin', 'teacher', 'student', 'system'];
+    $safeChannel = in_array($channel, $allowed, true) ? $channel : 'system';
+    if (!is_dir(LMS_LOG_DIR) || !is_writable(LMS_LOG_DIR)) {
+        error_log("[lms_{$safeChannel}] {$message}");
+        return;
+    }
+    $ip = (string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? 'cli');
+    $ctx = $context !== [] ? ' ' . json_encode($context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : '';
+    $line = sprintf("[%s] [%s] [ip:%s] %s%s\n", date('Y-m-d H:i:s'), $safeChannel, $ip, $message, $ctx);
+    @file_put_contents(LMS_LOG_DIR . DIRECTORY_SEPARATOR . "lms_{$safeChannel}.log", $line, FILE_APPEND | LOCK_EX);
 }
 
 // Detect base URL (works for http://localhost/lms and https://lms.dameosai.com)
@@ -166,25 +192,22 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
 }
 
 // =========================================================================
-// Shared Database Connection (PDO using DameosAI DAI_DB_* variables)
+// Dual Database Connections (both share DB_PORT from shared .env)
+//   - dai_db(): DameosAI main database (`DAI_DB_*`) for users/sessions/resets
+//   - db():     Dedicated LMS database (`LMS_DB_*`) for all `lms_*` tables
 // =========================================================================
-function db(): PDO
+function lms_connect_pdo(string $prefix, string $label): PDO
 {
-    static $pdo = null;
-    if ($pdo instanceof PDO) {
-        return $pdo;
-    }
-
-    $host = trim((string) env('DAI_DB_HOST', env('DB_HOST', '')));
-    $port = trim((string) env('DAI_DB_PORT', env('DB_PORT', '3306')));
-    $name = trim((string) env('DAI_DB_NAME', env('DB_NAME', '')));
-    $user = trim((string) env('DAI_DB_USER', env('DB_USER', '')));
-    $pass = (string) env('DAI_DB_PASS', env('DB_PASS', ''));
+    $host = trim((string) env("{$prefix}_HOST", ''));
+    $port = trim((string) env("{$prefix}_PORT", env('DB_PORT', '3306')));
+    $name = trim((string) env("{$prefix}_NAME", ''));
+    $user = trim((string) env("{$prefix}_USER", ''));
+    $pass = (string) env("{$prefix}_PASS", '');
 
     if ($host === '' || $name === '' || $user === '') {
-        error_log('LMS DB Error: Missing DAI_DB_HOST, DAI_DB_NAME, or DAI_DB_USER in shared .env.');
+        lms_log('system', "Missing {$prefix}_HOST, {$prefix}_NAME, or {$prefix}_USER in shared .env.");
         http_response_code(500);
-        exit('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Configuration Error</title></head><body style="font-family:Inter,system-ui,sans-serif;padding:48px;color:#0F172A;background:#F8FAFC"><h1>Database configuration missing</h1><p>Ensure the shared DameosAI <code>.env</code> defines <code>DAI_DB_HOST</code>, <code>DAI_DB_NAME</code>, and <code>DAI_DB_USER</code>.</p></body></html>');
+        exit('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Configuration Error</title></head><body style="font-family:Inter,system-ui,sans-serif;padding:48px;color:#0F172A;background:#F8FAFC"><h1>Database configuration missing</h1><p>Ensure the shared DameosAI <code>.env</code> defines <code>' . htmlspecialchars($prefix, ENT_QUOTES, 'UTF-8') . '_HOST</code>, <code>' . htmlspecialchars($prefix, ENT_QUOTES, 'UTF-8') . '_NAME</code>, and <code>' . htmlspecialchars($prefix, ENT_QUOTES, 'UTF-8') . '_USER</code>.</p></body></html>');
     }
 
     $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
@@ -195,18 +218,35 @@ function db(): PDO
     ];
 
     try {
-        $pdo = new PDO($dsn, $user, $pass, $options);
+        return new PDO($dsn, $user, $pass, $options);
     } catch (PDOException $e) {
-        error_log('LMS DB Connection Error: ' . $e->getMessage());
+        lms_log('system', "{$label} DB connection error", ['error' => $e->getMessage()]);
         http_response_code(500);
         $detail = APP_DEBUG ? '<p>' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</p>' : '';
-        exit('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Database Error</title></head><body style="font-family:Inter,system-ui,sans-serif;padding:48px;color:#0F172A;background:#F8FAFC"><h1>Database connection unavailable</h1><p>Unable to connect to the shared DameosAI database. Please check MySQL status and credentials.</p>' . $detail . '</body></html>');
+        exit('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Database Error</title></head><body style="font-family:Inter,system-ui,sans-serif;padding:48px;color:#0F172A;background:#F8FAFC"><h1>Database connection unavailable</h1><p>Unable to connect to the ' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . ' database. Please check MySQL status and credentials.</p>' . $detail . '</body></html>');
     }
+}
 
+function dai_db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+    $pdo = lms_connect_pdo('DAI_DB', 'DameosAI');
+    return $pdo;
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+    $pdo = lms_connect_pdo('LMS_DB', 'DameosAI LMS');
     if (AUTO_MIGRATE) {
         lms_ensure_schema($pdo);
     }
-
     return $pdo;
 }
 

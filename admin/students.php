@@ -20,8 +20,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $parts = preg_split('/\s+/', $name, 2) ?: [$name];
-                $uid = generate_user_id($pdo);
-                $pdo->prepare(
+                $uid = generate_user_id(dai_db());
+                dai_db()->prepare(
                     'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, status) VALUES (?, ?, ?, ?, ?, ?, ?, "user", "active")'
                 )->execute([$uid, $name, $parts[0], $parts[1] ?? '', $email, $phone !== '' ? $phone : null, hash_password_secure($password)]);
                 $pdo->prepare('INSERT INTO lms_user_roles (user_id, lms_role) VALUES (?, "student")')->execute([$uid]);
@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'toggle_status') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
-            $pdo->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
+            dai_db()->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
                 ->execute([$uid]);
             flash('success', 'Student status updated.');
         }
@@ -57,20 +57,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $search = trim((string) ($_GET['q'] ?? ''));
-$sql = "SELECT u.*, (SELECT COUNT(*) FROM lms_enrollments e WHERE e.student_id = u.id) AS enrollment_count
-        FROM users u
-        LEFT JOIN lms_user_roles r ON r.user_id = u.id
-        WHERE u.role <> 'admin' AND COALESCE(r.lms_role, 'student') = 'student'";
+$sql = "SELECT id, name, email, phone, status, role, created_at FROM users WHERE role <> 'admin'";
 $params = [];
 if ($search !== '') {
-    $sql .= ' AND (u.name LIKE ? OR u.email LIKE ?)';
+    $sql .= ' AND (name LIKE ? OR email LIKE ?)';
     $params[] = "%{$search}%";
     $params[] = "%{$search}%";
 }
-$sql .= ' ORDER BY u.created_at DESC';
-$stmt = $pdo->prepare($sql);
+$sql .= ' ORDER BY created_at DESC';
+$stmt = dai_db()->prepare($sql);
 $stmt->execute($params);
-$students = $stmt->fetchAll();
+$allUsers = $stmt->fetchAll();
+
+$lmsRoles = fetch_lms_roles_map();
+$enrollCounts = [];
+foreach ($pdo->query('SELECT student_id, COUNT(*) AS cnt FROM lms_enrollments GROUP BY student_id')->fetchAll() as $row) {
+    $enrollCounts[(string) $row['student_id']] = (int) $row['cnt'];
+}
+$students = [];
+foreach ($allUsers as $u) {
+    if (($lmsRoles[(string) $u['id']]['lms_role'] ?? 'student') !== 'student') {
+        continue;
+    }
+    $u['enrollment_count'] = $enrollCounts[(string) $u['id']] ?? 0;
+    $students[] = $u;
+}
 
 $allCourses = $pdo->query('SELECT id, title FROM lms_courses ORDER BY title')->fetchAll();
 

@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('danger', 'Name is required.');
         } else {
             $parts = preg_split('/\s+/', $name, 2) ?: [$name];
-            $pdo->prepare('UPDATE users SET name = ?, first_name = ?, last_name = ?, phone = ?, profile_image = ? WHERE id = ?')
+            dai_db()->prepare('UPDATE users SET name = ?, first_name = ?, last_name = ?, phone = ?, profile_image = ? WHERE id = ?')
                 ->execute([$name, $parts[0], $parts[1] ?? '', $phone !== '' ? $phone : null, $avatarPath, (string) $user['id']]);
             $pdo->prepare(
                 'INSERT INTO lms_user_roles (user_id, lms_role, bio) VALUES (?, ?, ?)
@@ -41,14 +41,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'password') {
         $current = (string) ($_POST['current_password'] ?? '');
         $new = (string) ($_POST['new_password'] ?? '');
-        $stmt = $pdo->prepare('SELECT password FROM users WHERE id = ?');
+        $stmt = dai_db()->prepare('SELECT password FROM users WHERE id = ?');
         $stmt->execute([(string) $user['id']]);
         if (!password_verify($current, (string) $stmt->fetchColumn())) {
             flash('danger', 'Current password is incorrect.');
         } elseif (strlen($new) < 8) {
             flash('danger', 'New password must be at least 8 characters.');
         } else {
-            $pdo->prepare('UPDATE users SET password = ? WHERE id = ?')->execute([hash_password_secure($new), (string) $user['id']]);
+            dai_db()->prepare('UPDATE users SET password = ? WHERE id = ?')->execute([hash_password_secure($new), (string) $user['id']]);
             flash('success', 'Password changed.');
         }
     }

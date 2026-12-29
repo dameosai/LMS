@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $error = 'Please enter a valid email address.';
         } else {
-            $pdo = db();
+            $pdo = dai_db();
             $stmt = $pdo->prepare('SELECT id, name, email FROM users WHERE email = ? AND status = "active" LIMIT 1');
             $stmt->execute([$email]);
             $user = $stmt->fetch();

@@ -15,14 +15,18 @@ $cards = [
 ];
 
 $courseReport = $pdo->query(
-    'SELECT c.title, u.name AS teacher_name, c.status,
+    'SELECT c.title, c.teacher_id, c.status,
             (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS enrollments,
             (SELECT COUNT(*) FROM lms_lessons l WHERE l.course_id = c.id) AS lessons,
             (SELECT COUNT(*) FROM lms_certificates cert WHERE cert.course_id = c.id) AS certificates
      FROM lms_courses c
-     LEFT JOIN users u ON u.id = c.teacher_id
      ORDER BY enrollments DESC, c.title'
 )->fetchAll();
+$uMap = fetch_users_map(array_column($courseReport, 'teacher_id'));
+foreach ($courseReport as &$r) {
+    $r['teacher_name'] = $uMap[(string) $r['teacher_id']]['name'] ?? '—';
+}
+unset($r);
 
 $pageTitle = 'Reports';
 $activeNav = 'reports';

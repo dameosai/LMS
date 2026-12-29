@@ -32,9 +32,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grade
 }
 
 $stmt = $pdo->prepare(
-    'SELECT s.*, u.name AS student_name, u.email AS student_email, a.title AS assignment_title, a.max_marks, c.title AS course_title
+    'SELECT s.*, a.title AS assignment_title, a.max_marks, c.title AS course_title
      FROM lms_assignment_submissions s
-     INNER JOIN users u ON u.id = s.student_id
      INNER JOIN lms_assignments a ON a.id = s.assignment_id
      INNER JOIN lms_courses c ON c.id = a.course_id
      WHERE a.teacher_id = ?
@@ -42,6 +41,13 @@ $stmt = $pdo->prepare(
 );
 $stmt->execute([$tid]);
 $submissions = $stmt->fetchAll();
+$uMap = fetch_users_map(array_column($submissions, 'student_id'));
+foreach ($submissions as &$sub) {
+    $u = $uMap[(string) $sub['student_id']] ?? null;
+    $sub['student_name'] = $u['name'] ?? 'Unknown';
+    $sub['student_email'] = $u['email'] ?? '—';
+}
+unset($sub);
 
 $pageTitle = 'Submissions';
 $activeNav = 'submissions';

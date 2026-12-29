@@ -21,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($email === '' || $password === '') {
             $error = 'Please enter both your email address and password.';
         } else {
-            $pdo = db();
+            $pdo = dai_db();
             $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ? OR name = ? LIMIT 1');
             $stmt->execute([$email, $email]);
             $user = $stmt->fetch();

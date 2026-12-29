@@ -6,14 +6,18 @@ $user = require_role('admin');
 $pdo = db();
 
 $quizzes = $pdo->query(
-    'SELECT q.*, c.title AS course_title, u.name AS teacher_name,
+    'SELECT q.*, c.title AS course_title,
             (SELECT COUNT(*) FROM lms_quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
             (SELECT COUNT(*) FROM lms_quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
      FROM lms_quizzes q
      INNER JOIN lms_courses c ON c.id = q.course_id
-     INNER JOIN users u ON u.id = q.teacher_id
      ORDER BY q.created_at DESC'
 )->fetchAll();
+$uMap = fetch_users_map(array_column($quizzes, 'teacher_id'));
+foreach ($quizzes as &$q) {
+    $q['teacher_name'] = $uMap[(string) $q['teacher_id']]['name'] ?? '—';
+}
+unset($q);
 
 $pageTitle = 'Quizzes';
 $activeNav = 'quizzes';

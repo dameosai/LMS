@@ -200,14 +200,43 @@ function client_ip_address(): string
 }
 
 // =========================================================================
-// Shared DameosAI Authentication & LMS Role Resolution
+// Shared DameosAI Authentication & LMS Role Resolution (Dual DB Safe)
 // =========================================================================
-function resolve_lms_role(PDO $pdo, array $userRow): string
+function fetch_users_map(array $userIds): array
 {
-    if (strtolower((string) ($userRow['role'] ?? 'user')) === 'admin') {
+    $ids = array_values(array_unique(array_filter(array_map('strval', $userIds), static fn(string $id): bool => $id !== '')));
+    if ($ids === []) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = dai_db()->prepare(
+        "SELECT id, name, first_name, last_name, email, phone, role AS site_role, status, profile_image AS avatar, company_name, created_at
+         FROM users WHERE id IN ({$placeholders})"
+    );
+    $stmt->execute($ids);
+    $map = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $map[(string) $row['id']] = $row;
+    }
+    return $map;
+}
+
+function fetch_lms_roles_map(): array
+{
+    $rows = db()->query('SELECT user_id, lms_role, bio FROM lms_user_roles')->fetchAll();
+    $map = [];
+    foreach ($rows as $row) {
+        $map[(string) $row['user_id']] = $row;
+    }
+    return $map;
+}
+
+function resolve_lms_role(PDO $lmsPdo, array $userRow): string
+{
+    if (strtolower((string) ($userRow['role'] ?? $userRow['site_role'] ?? 'user')) === 'admin') {
         return 'admin';
     }
-    $stmt = $pdo->prepare('SELECT lms_role FROM lms_user_roles WHERE user_id = ? LIMIT 1');
+    $stmt = $lmsPdo->prepare('SELECT lms_role FROM lms_user_roles WHERE user_id = ? LIMIT 1');
     $stmt->execute([(string) $userRow['id']]);
     $mapped = $stmt->fetchColumn();
     if (in_array($mapped, ['admin', 'teacher', 'student'], true)) {
@@ -216,28 +245,29 @@ function resolve_lms_role(PDO $pdo, array $userRow): string
     return 'student';
 }
 
-function load_user_by_id(PDO $pdo, string $userId): ?array
+function load_user_by_id(PDO $lmsPdo, string $userId): ?array
 {
-    $stmt = $pdo->prepare(
-        'SELECT u.id, u.name, u.first_name, u.last_name, u.email, u.phone,
-                u.role AS site_role, u.status, u.profile_image AS avatar,
-                u.company_name, u.created_at,
-                r.lms_role, r.bio
-         FROM users u
-         LEFT JOIN lms_user_roles r ON r.user_id = u.id
-         WHERE u.id = ? LIMIT 1'
+    $stmt = dai_db()->prepare(
+        'SELECT id, name, first_name, last_name, email, phone,
+                role AS site_role, status, profile_image AS avatar,
+                company_name, created_at
+         FROM users WHERE id = ? LIMIT 1'
     );
     $stmt->execute([$userId]);
     $user = $stmt->fetch();
-    if (!$user) {
+    if (!$user || strtolower((string) ($user['status'] ?? 'active')) !== 'active') {
         return null;
     }
-    if (strtolower((string) ($user['status'] ?? 'active')) !== 'active') {
-        return null;
-    }
+
+    $rStmt = $lmsPdo->prepare('SELECT lms_role, bio FROM lms_user_roles WHERE user_id = ? LIMIT 1');
+    $rStmt->execute([$userId]);
+    $roleRow = $rStmt->fetch() ?: ['lms_role' => null, 'bio' => null];
+
+    $user['lms_role'] = $roleRow['lms_role'];
+    $user['bio'] = $roleRow['bio'];
     $user['role'] = (strtolower((string) $user['site_role']) === 'admin')
         ? 'admin'
-        : (in_array($user['lms_role'] ?? '', ['admin', 'teacher', 'student'], true) ? $user['lms_role'] : 'student');
+        : (in_array($roleRow['lms_role'] ?? '', ['admin', 'teacher', 'student'], true) ? $roleRow['lms_role'] : 'student');
     return $user;
 }
 
@@ -251,7 +281,8 @@ function current_user(): ?array
     $loaded = true;
 
     try {
-        $pdo = db();
+        $daiPdo = dai_db();
+        $lmsPdo = db();
         $userId = (string) ($_SESSION['user_id'] ?? '');
 
         if ($userId === '') {
@@ -262,10 +293,10 @@ function current_user(): ?array
             if (is_string($cookieToken) && $cookieToken !== '') {
                 $decoded = verify_jwt_hex($cookieToken);
                 if ($decoded && !empty($decoded['session_token'])) {
-                    $sess = $pdo->prepare('SELECT id FROM user_sessions WHERE session_token = ? AND user_id = ? LIMIT 1');
+                    $sess = $daiPdo->prepare('SELECT id FROM user_sessions WHERE session_token = ? AND user_id = ? LIMIT 1');
                     $sess->execute([(string) $decoded['session_token'], (string) $decoded['id']]);
                     if ($sess->fetch()) {
-                        $pdo->prepare('UPDATE user_sessions SET last_active = CURRENT_TIMESTAMP WHERE session_token = ?')
+                        $daiPdo->prepare('UPDATE user_sessions SET last_active = CURRENT_TIMESTAMP WHERE session_token = ?')
                             ->execute([(string) $decoded['session_token']]);
                         $userId = (string) $decoded['id'];
                         $_SESSION['user_id'] = $userId;
@@ -283,7 +314,7 @@ function current_user(): ?array
             return null;
         }
 
-        $user = load_user_by_id($pdo, $userId);
+        $user = load_user_by_id($lmsPdo, $userId);
         if (!$user) {
             logout_user();
             return null;
@@ -294,7 +325,7 @@ function current_user(): ?array
         $cached = $user;
         return $cached;
     } catch (Throwable $e) {
-        error_log('LMS current_user error: ' . $e->getMessage());
+        lms_log('auth', 'current_user error', ['error' => $e->getMessage()]);
         return null;
     }
 }
@@ -306,10 +337,11 @@ function is_logged_in(): bool
 
 function login_user(array $user, bool $remember = false): void
 {
-    $pdo = db();
+    $daiPdo = dai_db();
+    $lmsPdo = db();
     session_regenerate_id(true);
     $uid = (string) $user['id'];
-    $lmsRole = resolve_lms_role($pdo, $user);
+    $lmsRole = resolve_lms_role($lmsPdo, $user);
 
     $_SESSION['user_id'] = $uid;
     $_SESSION['user_role'] = $lmsRole;
@@ -321,11 +353,11 @@ function login_user(array $user, bool $remember = false): void
     $ip = client_ip_address();
     $ua = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
     try {
-        $pdo->prepare(
+        $daiPdo->prepare(
             'INSERT INTO user_sessions (user_id, session_token, ip_address, user_agent, device_info) VALUES (?, ?, ?, ?, ?)'
         )->execute([$uid, $sessionToken, $ip, $ua, 'DameosAI LMS']);
     } catch (Throwable $e) {
-        error_log('LMS session record insert failed: ' . $e->getMessage());
+        lms_log('auth', 'session record insert failed', ['error' => $e->getMessage()]);
     }
 
     if (JWT_SECRET !== '') {
@@ -342,12 +374,13 @@ function login_user(array $user, bool $remember = false): void
         ]);
         set_jwt_hex_cookie($hexJwt, $exp);
     }
+    lms_log('auth', 'User login succeeded', ['user_id' => $uid, 'role' => $lmsRole]);
 }
 
 function logout_user(): void
 {
     try {
-        $pdo = db();
+        $daiPdo = dai_db();
         $sessionToken = (string) ($_SESSION['session_token'] ?? '');
         if ($sessionToken === '') {
             $cookieToken = $_COOKIE[LMS_JWT_COOKIE] ?? $_COOKIE[DAMEOSAI_JWT_COOKIE] ?? $_COOKIE['dameosai_jwt_token'] ?? null;
@@ -359,10 +392,13 @@ function logout_user(): void
             }
         }
         if ($sessionToken !== '') {
-            $pdo->prepare('DELETE FROM user_sessions WHERE session_token = ?')->execute([$sessionToken]);
+            $daiPdo->prepare('DELETE FROM user_sessions WHERE session_token = ?')->execute([$sessionToken]);
+        }
+        if (!empty($_SESSION['user_id'])) {
+            lms_log('auth', 'User logout', ['user_id' => (string) $_SESSION['user_id']]);
         }
     } catch (Throwable $e) {
-        error_log('LMS logout revocation failed: ' . $e->getMessage());
+        lms_log('auth', 'logout revocation failed', ['error' => $e->getMessage()]);
     }
 
     clear_jwt_cookie();

@@ -15,14 +15,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($title === '' || $message === '') {
         flash('danger', 'Title and message are required.');
     } else {
-        $sql = match ($audience) {
-            'students' => "SELECT u.id FROM users u LEFT JOIN lms_user_roles r ON r.user_id = u.id WHERE u.status = 'active' AND u.role <> 'admin' AND COALESCE(r.lms_role, 'student') = 'student'",
-            'teachers' => "SELECT u.id FROM users u INNER JOIN lms_user_roles r ON r.user_id = u.id WHERE u.status = 'active' AND r.lms_role = 'teacher'",
-            default => "SELECT id FROM users WHERE status = 'active'",
-        };
-        $targets = $pdo->query($sql)->fetchAll(PDO::FETCH_COLUMN);
+        $daiUsers = dai_db()->query("SELECT id, role FROM users WHERE status = 'active'")->fetchAll();
+        $lmsRoles = fetch_lms_roles_map();
+        $targets = [];
+        foreach ($daiUsers as $du) {
+            $role = strtolower((string) $du['role']) === 'admin' ? 'admin' : ($lmsRoles[(string) $du['id']]['lms_role'] ?? 'student');
+            if ($audience === 'all' || ($audience === 'students' && $role === 'student') || ($audience === 'teachers' && $role === 'teacher')) {
+                $targets[] = (string) $du['id'];
+            }
+        }
         foreach ($targets as $uid) {
-            notify($pdo, (string) $uid, $title, $message, $type);
+            notify($pdo, $uid, $title, $message, $type);
         }
         flash('success', 'Notification sent to ' . count($targets) . ' user(s).');
     }
@@ -30,13 +33,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $notifications = $pdo->query(
-    "SELECT n.*, u.name AS user_name, IF(u.role = 'admin', 'admin', COALESCE(r.lms_role, 'student')) AS user_role
-     FROM lms_notifications n
-     INNER JOIN users u ON u.id = n.user_id
-     LEFT JOIN lms_user_roles r ON r.user_id = u.id
-     ORDER BY n.created_at DESC
-     LIMIT 30"
+    'SELECT n.* FROM lms_notifications n ORDER BY n.created_at DESC LIMIT 30'
 )->fetchAll();
+$uMap = fetch_users_map(array_column($notifications, 'user_id'));
+$lmsRoles = fetch_lms_roles_map();
+foreach ($notifications as &$n) {
+    $u = $uMap[(string) $n['user_id']] ?? null;
+    $n['user_name'] = $u['name'] ?? 'Unknown';
+    $n['user_role'] = $u ? (strtolower((string) $u['site_role']) === 'admin' ? 'admin' : ($lmsRoles[(string) $n['user_id']]['lms_role'] ?? 'student')) : '—';
+}
+unset($n);
 
 $pageTitle = 'Notifications';
 $activeNav = 'notifications';

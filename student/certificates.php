@@ -6,15 +6,18 @@ $user = require_role('student');
 $pdo = db();
 
 $stmt = $pdo->prepare(
-    'SELECT cert.*, u.name AS student_name, c.title AS course_title
+    'SELECT cert.*, c.title AS course_title
      FROM lms_certificates cert
-     INNER JOIN users u ON u.id = cert.student_id
      INNER JOIN lms_courses c ON c.id = cert.course_id
      WHERE cert.student_id = ?
      ORDER BY cert.issued_at DESC'
 );
 $stmt->execute([(string) $user['id']]);
 $certificates = $stmt->fetchAll();
+foreach ($certificates as &$cert) {
+    $cert['student_name'] = (string) $user['name'];
+}
+unset($cert);
 
 $pageTitle = 'Certificates';
 $activeNav = 'certificates';
