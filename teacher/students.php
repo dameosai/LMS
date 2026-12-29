@@ -1,0 +1,51 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/db/config.php';
+$user = require_role('teacher');
+$pdo = db();
+$tid = (int) $user['id'];
+
+$stmt = $pdo->prepare(
+    'SELECT u.id, u.name, u.email, c.id AS course_id, c.title AS course_title, e.enrolled_at, e.status
+     FROM enrollments e
+     INNER JOIN courses c ON c.id = e.course_id
+     INNER JOIN users u ON u.id = e.student_id
+     WHERE c.teacher_id = ?
+     ORDER BY e.enrolled_at DESC'
+);
+$stmt->execute([$tid]);
+$rows = $stmt->fetchAll();
+
+$pageTitle = 'Students';
+$activeNav = 'students';
+require dirname(__DIR__) . '/assets/component/dashboard/header.php';
+?>
+<div class="page-header"><div><h1>Enrolled Students</h1><p>Track learners enrolled in your courses and their lesson progress.</p></div></div>
+<div class="card">
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Student</th><th>Email</th><th>Course</th><th>Progress</th><th>Enrolled</th><th>Status</th></tr></thead>
+            <tbody>
+            <?php if ($rows === []): ?>
+                <tr><td colspan="6" class="text-muted">No students enrolled in your courses yet.</td></tr>
+            <?php else: foreach ($rows as $r):
+                $prog = get_course_progress($pdo, (int) $r['id'], (int) $r['course_id']);
+            ?>
+                <tr>
+                    <td><strong><?= e($r['name']) ?></strong></td>
+                    <td><?= e($r['email']) ?></td>
+                    <td><?= e($r['course_title']) ?></td>
+                    <td style="min-width:150px">
+                        <div class="progress"><div class="progress-bar" style="width:<?= $prog['percent'] ?>%"></div></div>
+                        <span class="text-muted" style="font-size:12px"><?= $prog['completed'] ?> / <?= $prog['total'] ?> (<?= $prog['percent'] ?>%)</span>
+                    </td>
+                    <td><?= e(format_date($r['enrolled_at'])) ?></td>
+                    <td><?= status_badge((string) $r['status']) ?></td>
+                </tr>
+            <?php endforeach; endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+<?php require dirname(__DIR__) . '/assets/component/dashboard/footer.php'; ?>

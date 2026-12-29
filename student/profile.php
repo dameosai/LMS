@@ -1,0 +1,83 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/db/config.php';
+$user = require_role('student');
+$pdo = db();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf();
+    $action = (string) ($_POST['action'] ?? 'profile');
+
+    if ($action === 'profile') {
+        $name = trim((string) ($_POST['name'] ?? ''));
+        $phone = trim((string) ($_POST['phone'] ?? ''));
+        $bio = trim((string) ($_POST['bio'] ?? ''));
+        $avatarPath = $user['avatar'];
+
+        if (isset($_FILES['avatar']) && ($_FILES['avatar']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $up = handle_upload($_FILES['avatar'], 'profile-images', ['jpg', 'jpeg', 'png', 'webp'], ['image/jpeg', 'image/png', 'image/webp'], 2097152);
+            if ($up['ok']) {
+                $avatarPath = $up['path'];
+            } else {
+                flash('danger', (string) $up['error']);
+                redirect('student/profile.php');
+            }
+        }
+
+        if ($name === '') {
+            flash('danger', 'Name is required.');
+        } else {
+            $pdo->prepare('UPDATE users SET name = ?, phone = ?, bio = ?, avatar = ? WHERE id = ?')
+                ->execute([$name, $phone !== '' ? $phone : null, $bio !== '' ? $bio : null, $avatarPath, (int) $user['id']]);
+            $_SESSION['user_name'] = $name;
+            flash('success', 'Profile updated.');
+        }
+    } elseif ($action === 'password') {
+        $current = (string) ($_POST['current_password'] ?? '');
+        $new = (string) ($_POST['new_password'] ?? '');
+        $stmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = ?');
+        $stmt->execute([(int) $user['id']]);
+        if (!password_verify($current, (string) $stmt->fetchColumn())) {
+            flash('danger', 'Current password is incorrect.');
+        } elseif (strlen($new) < 8) {
+            flash('danger', 'New password must be at least 8 characters.');
+        } else {
+            $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), (int) $user['id']]);
+            flash('success', 'Password changed.');
+        }
+    }
+    redirect('student/profile.php');
+}
+
+$pageTitle = 'Profile';
+$activeNav = 'profile';
+require dirname(__DIR__) . '/assets/component/dashboard/header.php';
+?>
+<div class="page-header"><div><h1>My Profile</h1><p>Manage your account details and password.</p></div></div>
+<div class="grid-2">
+    <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Profile Details</h2>
+        <form method="post" enctype="multipart/form-data">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="profile">
+            <div class="form-group"><label>Full Name</label><input class="form-control" type="text" name="name" value="<?= e($user['name']) ?>" required></div>
+            <div class="form-group"><label>Email</label><input class="form-control" type="email" value="<?= e($user['email']) ?>" disabled></div>
+            <div class="form-group"><label>Phone</label><input class="form-control" type="text" name="phone" value="<?= e($user['phone'] ?? '') ?>"></div>
+            <div class="form-group"><label>Bio</label><textarea class="form-control" name="bio"><?= e($user['bio'] ?? '') ?></textarea></div>
+            <div class="form-group"><label>Profile Photo</label><input class="form-control" type="file" name="avatar" accept="image/*"></div>
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+        </form>
+    </div>
+    <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Change Password</h2>
+        <form method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="password">
+            <div class="form-group"><label>Current Password</label><input class="form-control" type="password" name="current_password" required></div>
+            <div class="form-group"><label>New Password</label><input class="form-control" type="password" name="new_password" minlength="8" required></div>
+            <button type="submit" class="btn btn-secondary">Update Password</button>
+        </form>
+    </div>
+</div>
+<?php require dirname(__DIR__) . '/assets/component/dashboard/footer.php'; ?>

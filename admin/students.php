@@ -1,0 +1,127 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/db/config.php';
+$user = require_role('admin');
+$pdo = db();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf();
+    $action = (string) ($_POST['action'] ?? '');
+
+    if ($action === 'create') {
+        $name = trim((string) ($_POST['name'] ?? ''));
+        $email = strtolower(trim((string) ($_POST['email'] ?? '')));
+        $password = (string) ($_POST['password'] ?? '');
+        $phone = trim((string) ($_POST['phone'] ?? ''));
+
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 8) {
+            flash('danger', 'Name, valid email, and password (min 8 chars) are required.');
+        } else {
+            try {
+                $pdo->prepare(
+                    'INSERT INTO users (name, email, password_hash, role, phone, status, email_verified_at) VALUES (?, ?, ?, "student", ?, "active", NOW())'
+                )->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $phone !== '' ? $phone : null]);
+                flash('success', 'Student account created.');
+            } catch (PDOException $e) {
+                flash('danger', 'Could not create student (email may already exist).');
+            }
+        }
+    } elseif ($action === 'toggle_status') {
+        $uid = (int) ($_POST['user_id'] ?? 0);
+        $pdo->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role = "student"')
+            ->execute([$uid]);
+        flash('success', 'Student status updated.');
+    } elseif ($action === 'enroll') {
+        $studentId = (int) ($_POST['student_id'] ?? 0);
+        $courseId = (int) ($_POST['course_id'] ?? 0);
+        if ($studentId > 0 && $courseId > 0) {
+            $pdo->prepare('INSERT IGNORE INTO enrollments (course_id, student_id) VALUES (?, ?)')->execute([$courseId, $studentId]);
+            notify($pdo, $studentId, 'Course Enrollment', 'You have been enrolled in a new course.', 'success', 'student/my-courses.php');
+            flash('success', 'Student enrolled in course.');
+        }
+    } elseif ($action === 'delete') {
+        $uid = (int) ($_POST['user_id'] ?? 0);
+        $pdo->prepare('DELETE FROM users WHERE id = ? AND role = "student"')->execute([$uid]);
+        flash('success', 'Student account deleted.');
+    }
+    redirect('admin/students.php');
+}
+
+$search = trim((string) ($_GET['q'] ?? ''));
+$sql = 'SELECT u.*, (SELECT COUNT(*) FROM enrollments e WHERE e.student_id = u.id) AS enrollment_count
+        FROM users u WHERE u.role = "student"';
+$params = [];
+if ($search !== '') {
+    $sql .= ' AND (u.name LIKE ? OR u.email LIKE ?)';
+    $params[] = "%{$search}%";
+    $params[] = "%{$search}%";
+}
+$sql .= ' ORDER BY u.created_at DESC';
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+$students = $stmt->fetchAll();
+
+$allCourses = $pdo->query('SELECT id, title FROM courses ORDER BY title')->fetchAll();
+
+$pageTitle = 'Students';
+$activeNav = 'students';
+require dirname(__DIR__) . '/assets/component/dashboard/header.php';
+?>
+<div class="page-header">
+    <div><h1>Students</h1><p>Create, manage, and enroll student accounts.</p></div>
+</div>
+
+<div class="grid-2">
+    <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Add Student</h2>
+        <form method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="create">
+            <div class="form-group"><label>Full Name</label><input class="form-control" type="text" name="name" required></div>
+            <div class="form-group"><label>Email</label><input class="form-control" type="email" name="email" required></div>
+            <div class="form-group"><label>Phone</label><input class="form-control" type="text" name="phone"></div>
+            <div class="form-group"><label>Temporary Password</label><input class="form-control" type="password" name="password" minlength="8" required></div>
+            <button type="submit" class="btn btn-primary">Create Student</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Enroll Student in Course</h2>
+        <form method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="enroll">
+            <div class="form-group">
+                <label>Student</label>
+                <select class="form-control" name="student_id" required>
+                    <option value="">Select student</option>
+                    <?php foreach ($students as $s): ?>
+                        <option value="<?= (int) $s['id'] ?>"><?= e($s['name'] . ' (' . $s['email'] . ')') ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Course</label>
+                <select class="form-control" name="course_id" required>
+                    <option value="">Select course</option>
+                    <?php foreach ($allCourses as $c): ?>
+                        <option value="<?= (int) $c['id'] ?>"><?= e($c['title']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-secondary">Enroll Student</button>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">All Students (<?= count($students) ?>)</h2>
+        <form method="get" class="filter-bar mb-0">
+            <input class="form-control" type="search" name="q" value="<?= e($search) ?>" placeholder="Search students...">
+            <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+        </form>
+    </div>
+    <?php require dirname(__DIR__) . '/assets/component/admin/student-table.php'; ?>
+</div>
+<?php require dirname(__DIR__) . '/assets/component/dashboard/footer.php'; ?>

@@ -1,0 +1,139 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/db/config.php';
+$user = require_role('admin');
+$pdo = db();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf();
+    $action = (string) ($_POST['action'] ?? '');
+
+    if ($action === 'create') {
+        $title = trim((string) ($_POST['title'] ?? ''));
+        $teacherId = (int) ($_POST['teacher_id'] ?? 0);
+        $categoryId = (int) ($_POST['category_id'] ?? 0) ?: null;
+        $level = in_array($_POST['level'] ?? '', ['beginner', 'intermediate', 'advanced'], true) ? $_POST['level'] : 'beginner';
+        $status = in_array($_POST['status'] ?? '', ['draft', 'published', 'archived'], true) ? $_POST['status'] : 'draft';
+        $duration = trim((string) ($_POST['duration'] ?? ''));
+        $description = trim((string) ($_POST['description'] ?? ''));
+
+        if ($title === '' || $teacherId <= 0) {
+            flash('danger', 'Course title and teacher are required.');
+        } else {
+            $slug = unique_slug($pdo, 'courses', $title);
+            $pdo->prepare(
+                'INSERT INTO courses (category_id, teacher_id, title, slug, description, level, duration, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$categoryId, $teacherId, $title, $slug, $description, $level, $duration ?: null, $status]);
+            flash('success', 'Course created.');
+        }
+    } elseif ($action === 'status') {
+        $courseId = (int) ($_POST['course_id'] ?? 0);
+        $status = in_array($_POST['status'] ?? '', ['draft', 'published', 'archived'], true) ? $_POST['status'] : 'draft';
+        $pdo->prepare('UPDATE courses SET status = ? WHERE id = ?')->execute([$status, $courseId]);
+        flash('success', 'Course status updated.');
+    } elseif ($action === 'delete') {
+        $courseId = (int) ($_POST['course_id'] ?? 0);
+        $pdo->prepare('DELETE FROM courses WHERE id = ?')->execute([$courseId]);
+        flash('success', 'Course deleted.');
+    }
+    redirect('admin/courses.php');
+}
+
+$categories = $pdo->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
+$teachers = $pdo->query('SELECT id, name FROM users WHERE role = "teacher" AND status = "active" ORDER BY name')->fetchAll();
+$courses = $pdo->query(
+    'SELECT c.*, cat.name AS category_name, u.name AS teacher_name,
+            (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS student_count
+     FROM courses c
+     LEFT JOIN categories cat ON cat.id = c.category_id
+     LEFT JOIN users u ON u.id = c.teacher_id
+     ORDER BY c.created_at DESC'
+)->fetchAll();
+
+$pageTitle = 'Courses';
+$activeNav = 'courses';
+require dirname(__DIR__) . '/assets/component/dashboard/header.php';
+?>
+<div class="page-header">
+    <div><h1>Courses</h1><p>Create, publish, and oversee all LMS courses.</p></div>
+</div>
+
+<div class="card">
+    <h2 class="card-title" style="margin-bottom:14px">Create Course</h2>
+    <form method="post" class="form-grid">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="create">
+        <div class="form-group"><label>Title</label><input class="form-control" type="text" name="title" required></div>
+        <div class="form-group">
+            <label>Instructor</label>
+            <select class="form-control" name="teacher_id" required>
+                <option value="">Select teacher</option>
+                <?php foreach ($teachers as $t): ?><option value="<?= (int) $t['id'] ?>"><?= e($t['name']) ?></option><?php endforeach; ?>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Category</label>
+            <select class="form-control" name="category_id">
+                <option value="">Uncategorized</option>
+                <?php foreach ($categories as $cat): ?><option value="<?= (int) $cat['id'] ?>"><?= e($cat['name']) ?></option><?php endforeach; ?>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Level</label>
+            <select class="form-control" name="level">
+                <option value="beginner">Beginner</option>
+                <option value="intermediate">Intermediate</option>
+                <option value="advanced">Advanced</option>
+            </select>
+        </div>
+        <div class="form-group"><label>Duration</label><input class="form-control" type="text" name="duration" placeholder="e.g. 6 weeks"></div>
+        <div class="form-group">
+            <label>Status</label>
+            <select class="form-control" name="status">
+                <option value="draft">Draft</option>
+                <option value="published">Published</option>
+            </select>
+        </div>
+        <div class="form-group full"><label>Description</label><textarea class="form-control" name="description"></textarea></div>
+        <div class="form-group full"><button type="submit" class="btn btn-primary">Create Course</button></div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">All Courses (<?= count($courses) ?>)</h2></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Course</th><th>Category</th><th>Teacher</th><th>Students</th><th>Status</th><th class="text-right">Actions</th></tr></thead>
+            <tbody>
+            <?php if ($courses === []): ?>
+                <tr><td colspan="6" class="text-muted">No courses created yet.</td></tr>
+            <?php else: foreach ($courses as $c): ?>
+                <tr>
+                    <td><strong><?= e($c['title']) ?></strong></td>
+                    <td><?= e($c['category_name'] ?? 'Uncategorized') ?></td>
+                    <td><?= e($c['teacher_name'] ?? '—') ?></td>
+                    <td><?= (int) $c['student_count'] ?></td>
+                    <td><?= status_badge((string) $c['status']) ?></td>
+                    <td class="text-right">
+                        <form method="post" class="inline-form">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="status">
+                            <input type="hidden" name="course_id" value="<?= (int) $c['id'] ?>">
+                            <input type="hidden" name="status" value="<?= $c['status'] === 'published' ? 'draft' : 'published' ?>">
+                            <button class="btn btn-secondary btn-sm" type="submit"><?= $c['status'] === 'published' ? 'Unpublish' : 'Publish' ?></button>
+                        </form>
+                        <form method="post" class="inline-form">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="course_id" value="<?= (int) $c['id'] ?>">
+                            <button class="btn btn-danger btn-sm" type="submit" data-confirm="Delete this course?">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+<?php require dirname(__DIR__) . '/assets/component/dashboard/footer.php'; ?>

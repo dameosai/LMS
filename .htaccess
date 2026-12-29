@@ -1,0 +1,21 @@
+# DameosAI LMS Apache Configuration
+Options -Indexes
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+</IfModule>
+
+# Block access to hidden/sensitive files and local docs
+<FilesMatch "^\.(env|git|htaccess)">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(md|db)/ - [F,L]
+    RewriteRule ^agents\.md$ - [F,L]
+    RewriteRule ^uploads/.*\.(php|phtml|phar|php[0-9]|cgi|pl|py|sh|exe)$ - [F,L,NC]
+</IfModule>

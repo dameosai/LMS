@@ -1,0 +1,40 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/db/config.php';
+$user = require_role('student');
+$pdo = db();
+$sid = (int) $user['id'];
+
+$stmt = $pdo->prepare(
+    'SELECT c.*, cat.name AS category_name, u.name AS teacher_name
+     FROM enrollments e
+     INNER JOIN courses c ON c.id = e.course_id
+     LEFT JOIN categories cat ON cat.id = c.category_id
+     LEFT JOIN users u ON u.id = c.teacher_id
+     WHERE e.student_id = ?
+     ORDER BY e.enrolled_at DESC'
+);
+$stmt->execute([$sid]);
+$courses = $stmt->fetchAll();
+
+foreach ($courses as &$course) {
+    $prog = get_course_progress($pdo, $sid, (int) $course['id']);
+    $course['progress_percent'] = $prog['percent'];
+}
+unset($course);
+
+$pageTitle = 'My Courses';
+$activeNav = 'my-courses';
+require dirname(__DIR__) . '/assets/component/dashboard/header.php';
+?>
+<div class="page-header"><div><h1>My Courses</h1><p>All courses you are currently enrolled in.</p></div></div>
+
+<?php if ($courses === []): ?>
+    <div class="card empty-state"><h3>No enrolled courses</h3><p>Contact your administrator to enroll in a course.</p></div>
+<?php else: ?>
+    <div class="grid-3">
+        <?php foreach ($courses as $course) { require dirname(__DIR__) . '/assets/component/student/course-card.php'; } ?>
+    </div>
+<?php endif; ?>
+<?php require dirname(__DIR__) . '/assets/component/dashboard/footer.php'; ?>

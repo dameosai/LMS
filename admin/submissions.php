@@ -1,0 +1,25 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/db/config.php';
+$user = require_role('admin');
+$pdo = db();
+
+$submissions = $pdo->query(
+    'SELECT s.*, u.name AS student_name, a.title AS assignment_title, a.max_marks, c.title AS course_title
+     FROM assignment_submissions s
+     INNER JOIN users u ON u.id = s.student_id
+     INNER JOIN assignments a ON a.id = s.assignment_id
+     INNER JOIN courses c ON c.id = a.course_id
+     ORDER BY s.submitted_at DESC'
+)->fetchAll();
+
+$pageTitle = 'Submissions';
+$activeNav = 'submissions';
+require dirname(__DIR__) . '/assets/component/dashboard/header.php';
+?>
+<div class="page-header"><div><h1>Submissions</h1><p>Review all student assignment submissions.</p></div></div>
+<div class="card">
+    <?php require dirname(__DIR__) . '/assets/component/teacher/submission-table.php'; ?>
+</div>
+<?php require dirname(__DIR__) . '/assets/component/dashboard/footer.php'; ?>

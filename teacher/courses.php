@@ -1,0 +1,34 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/db/config.php';
+$user = require_role('teacher');
+$pdo = db();
+
+$stmt = $pdo->prepare(
+    'SELECT c.*, cat.name AS category_name,
+            (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS student_count,
+            (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
+     FROM courses c LEFT JOIN categories cat ON cat.id = c.category_id
+     WHERE c.teacher_id = ? ORDER BY c.created_at DESC'
+);
+$stmt->execute([(int) $user['id']]);
+$courses = $stmt->fetchAll();
+
+$pageTitle = 'My Courses';
+$activeNav = 'courses';
+require dirname(__DIR__) . '/assets/component/dashboard/header.php';
+?>
+<div class="page-header">
+    <div><h1>My Courses</h1><p>Manage your authored courses, sections, and lessons.</p></div>
+    <a class="btn btn-primary btn-sm" href="<?= e(url('teacher/create-course.php')) ?>">Create Course</a>
+</div>
+
+<?php if ($courses === []): ?>
+    <div class="card empty-state"><h3>No courses created yet</h3><p>Click "Create Course" to build your first course.</p></div>
+<?php else: ?>
+    <div class="grid-3">
+        <?php foreach ($courses as $course) { require dirname(__DIR__) . '/assets/component/teacher/course-card.php'; } ?>
+    </div>
+<?php endif; ?>
+<?php require dirname(__DIR__) . '/assets/component/dashboard/footer.php'; ?>
