@@ -138,8 +138,9 @@ function lms_log(string $channel, string $message, array $context = []): void
     @file_put_contents(LMS_LOG_DIR . DIRECTORY_SEPARATOR . "lms_{$safeChannel}.log", $line, FILE_APPEND | LOCK_EX);
 }
 
-// Detect base URL (works for http://localhost/lms and https://lms.dameosai.com)
-$configuredBase = rtrim((string) env('LMS_APP_URL', ''), '/');
+// Detect base URL from LMS_SITE_URL (with fallback to LMS_APP_URL / request host)
+$configuredBase = rtrim((string) env('LMS_SITE_URL', env('LMS_APP_URL', '')), '/');
+define('LMS_SITE_URL', $configuredBase !== '' ? $configuredBase : 'https://lms.dameosai.com');
 if ($configuredBase !== '') {
     define('APP_URL', $configuredBase);
     define('APP_BASE_PATH', rtrim((string) (parse_url($configuredBase, PHP_URL_PATH) ?? ''), '/'));

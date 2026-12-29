@@ -691,7 +691,7 @@ function sync_learning_application_to_lms(array $app, bool $sendEmail = false): 
             . '<h2 style="color:#2563EB;margin-top:0">Welcome to DameosAI LMS</h2>'
             . '<p>Hello ' . e($name) . ',</p>'
             . '<p>Your learning account is ready' . ($courseTitle !== '' ? ' and you are enrolled in <strong>' . e($courseTitle) . '</strong>' : '') . '.</p>'
-            . '<p><a href="https://lms.dameosai.com" style="background:#2563EB;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600">Open LMS</a></p>'
+            . '<p><a href="' . e(LMS_SITE_URL) . '" style="background:#2563EB;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600">Open LMS</a></p>'
             . '<p style="color:#64748B;font-size:12px">DameosAI Learning Team</p></div>';
         lms_send_notification_email($email, 'Your DameosAI LMS Account is Ready', $body);
     }
