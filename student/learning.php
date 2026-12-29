@@ -4,12 +4,12 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('student');
 $pdo = db();
-$sid = (int) $user['id'];
+$sid = (string) $user['id'];
 
 $cStmt = $pdo->prepare(
     'SELECT c.id, c.title, c.description, u.name AS teacher_name
-     FROM enrollments e
-     INNER JOIN courses c ON c.id = e.course_id
+     FROM lms_enrollments e
+     INNER JOIN lms_courses c ON c.id = e.course_id
      LEFT JOIN users u ON u.id = c.teacher_id
      WHERE e.student_id = ?
      ORDER BY e.enrolled_at DESC'
@@ -30,14 +30,14 @@ $sections = [];
 $progress = ['completed' => 0, 'total' => 0, 'percent' => 0];
 if ($selectedCourse !== null) {
     $progress = get_course_progress($pdo, $sid, $courseId);
-    $sStmt = $pdo->prepare('SELECT * FROM course_sections WHERE course_id = ? ORDER BY sort_order, id');
+    $sStmt = $pdo->prepare('SELECT * FROM lms_course_sections WHERE course_id = ? ORDER BY sort_order, id');
     $sStmt->execute([$courseId]);
     $sections = $sStmt->fetchAll();
 
     $lStmt = $pdo->prepare(
         'SELECT l.*, IF(lp.id IS NOT NULL, 1, 0) AS is_done
-         FROM lessons l
-         LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id AND lp.student_id = ?
+         FROM lms_lessons l
+         LEFT JOIN lms_lesson_progress lp ON lp.lesson_id = l.id AND lp.student_id = ?
          WHERE l.course_id = ?
          ORDER BY l.sort_order, l.id'
     );

@@ -19,30 +19,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('danger', 'Name, valid email, and password (min 8 chars) are required.');
         } else {
             try {
+                $parts = preg_split('/\s+/', $name, 2) ?: [$name];
+                $uid = generate_user_id($pdo);
                 $pdo->prepare(
-                    'INSERT INTO users (name, email, password_hash, role, phone, status, email_verified_at) VALUES (?, ?, ?, "teacher", ?, "active", NOW())'
-                )->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $phone !== '' ? $phone : null]);
+                    'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, status) VALUES (?, ?, ?, ?, ?, ?, ?, "user", "active")'
+                )->execute([$uid, $name, $parts[0], $parts[1] ?? '', $email, $phone !== '' ? $phone : null, hash_password_secure($password)]);
+                $pdo->prepare('INSERT INTO lms_user_roles (user_id, lms_role) VALUES (?, "teacher")')->execute([$uid]);
                 flash('success', 'Teacher account created.');
             } catch (PDOException $e) {
                 flash('danger', 'Could not create teacher (email may already exist).');
             }
         }
+    } elseif ($action === 'promote') {
+        $uid = trim((string) ($_POST['user_id'] ?? ''));
+        if ($uid !== '') {
+            $pdo->prepare('INSERT INTO lms_user_roles (user_id, lms_role) VALUES (?, "teacher") ON DUPLICATE KEY UPDATE lms_role = "teacher"')
+                ->execute([$uid]);
+            flash('success', 'Existing DameosAI user assigned Teacher role in LMS.');
+        }
     } elseif ($action === 'toggle_status') {
-        $uid = (int) ($_POST['user_id'] ?? 0);
-        $pdo->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role = "teacher"')
-            ->execute([$uid]);
-        flash('success', 'Teacher status updated.');
+        $uid = trim((string) ($_POST['user_id'] ?? ''));
+        if ($uid !== '') {
+            $pdo->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
+                ->execute([$uid]);
+            flash('success', 'Teacher status updated.');
+        }
     } elseif ($action === 'delete') {
-        $uid = (int) ($_POST['user_id'] ?? 0);
-        $pdo->prepare('DELETE FROM users WHERE id = ? AND role = "teacher"')->execute([$uid]);
-        flash('success', 'Teacher account deleted.');
+        $uid = trim((string) ($_POST['user_id'] ?? ''));
+        if ($uid !== '') {
+            $pdo->prepare('DELETE FROM lms_user_roles WHERE user_id = ? AND lms_role = "teacher"')->execute([$uid]);
+            flash('success', 'Teacher role removed from LMS.');
+        }
     }
     redirect('admin/teachers.php');
 }
 
 $search = trim((string) ($_GET['q'] ?? ''));
-$sql = 'SELECT u.*, (SELECT COUNT(*) FROM courses c WHERE c.teacher_id = u.id) AS course_count
-        FROM users u WHERE u.role = "teacher"';
+$sql = "SELECT u.*, (SELECT COUNT(*) FROM lms_courses c WHERE c.teacher_id = u.id) AS course_count
+        FROM users u
+        INNER JOIN lms_user_roles r ON r.user_id = u.id
+        WHERE r.lms_role = 'teacher'";
 $params = [];
 if ($search !== '') {
     $sql .= ' AND (u.name LIKE ? OR u.email LIKE ?)';
@@ -54,25 +70,52 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $teachers = $stmt->fetchAll();
 
+$promotableUsers = $pdo->query(
+    "SELECT u.id, u.name, u.email FROM users u
+     LEFT JOIN lms_user_roles r ON r.user_id = u.id
+     WHERE u.role <> 'admin' AND COALESCE(r.lms_role, 'student') <> 'teacher'
+     ORDER BY u.name LIMIT 100"
+)->fetchAll();
+
 $pageTitle = 'Teachers';
 $activeNav = 'teachers';
 require dirname(__DIR__) . '/assets/component/dashboard/header.php';
 ?>
 <div class="page-header">
-    <div><h1>Teachers</h1><p>Create and manage instructor accounts.</p></div>
+    <div><h1>Teachers</h1><p>Create new instructors or assign the Teacher role to existing DameosAI users.</p></div>
 </div>
 
-<div class="card">
-    <h2 class="card-title" style="margin-bottom:14px">Add Teacher</h2>
-    <form method="post" class="form-grid">
-        <?= csrf_field() ?>
-        <input type="hidden" name="action" value="create">
-        <div class="form-group"><label>Full Name</label><input class="form-control" type="text" name="name" required></div>
-        <div class="form-group"><label>Email</label><input class="form-control" type="email" name="email" required></div>
-        <div class="form-group"><label>Phone</label><input class="form-control" type="text" name="phone"></div>
-        <div class="form-group"><label>Temporary Password</label><input class="form-control" type="password" name="password" minlength="8" required></div>
-        <div class="form-group full"><button type="submit" class="btn btn-primary">Create Teacher</button></div>
-    </form>
+<div class="grid-2">
+    <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Add New Teacher</h2>
+        <form method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="create">
+            <div class="form-group"><label>Full Name</label><input class="form-control" type="text" name="name" required></div>
+            <div class="form-group"><label>Email</label><input class="form-control" type="email" name="email" required></div>
+            <div class="form-group"><label>Phone</label><input class="form-control" type="text" name="phone"></div>
+            <div class="form-group"><label>Temporary Password</label><input class="form-control" type="password" name="password" minlength="8" required></div>
+            <button type="submit" class="btn btn-primary">Create Teacher</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Assign Existing User as Teacher</h2>
+        <form method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="promote">
+            <div class="form-group">
+                <label>DameosAI User</label>
+                <select class="form-control" name="user_id" required>
+                    <option value="">Select user</option>
+                    <?php foreach ($promotableUsers as $pu): ?>
+                        <option value="<?= e((string) $pu['id']) ?>"><?= e($pu['name'] . ' (' . $pu['email'] . ')') ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-secondary">Assign Teacher Role</button>
+        </form>
+    </div>
 </div>
 
 <div class="card">

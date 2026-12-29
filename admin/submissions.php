@@ -7,10 +7,10 @@ $pdo = db();
 
 $submissions = $pdo->query(
     'SELECT s.*, u.name AS student_name, a.title AS assignment_title, a.max_marks, c.title AS course_title
-     FROM assignment_submissions s
+     FROM lms_assignment_submissions s
      INNER JOIN users u ON u.id = s.student_id
-     INNER JOIN assignments a ON a.id = s.assignment_id
-     INNER JOIN courses c ON c.id = a.course_id
+     INNER JOIN lms_assignments a ON a.id = s.assignment_id
+     INNER JOIN lms_courses c ON c.id = a.course_id
      ORDER BY s.submitted_at DESC'
 )->fetchAll();
 

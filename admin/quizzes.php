@@ -7,10 +7,10 @@ $pdo = db();
 
 $quizzes = $pdo->query(
     'SELECT q.*, c.title AS course_title, u.name AS teacher_name,
-            (SELECT COUNT(*) FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
-            (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
-     FROM quizzes q
-     INNER JOIN courses c ON c.id = q.course_id
+            (SELECT COUNT(*) FROM lms_quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
+            (SELECT COUNT(*) FROM lms_quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
+     FROM lms_quizzes q
+     INNER JOIN lms_courses c ON c.id = q.course_id
      INNER JOIN users u ON u.id = q.teacher_id
      ORDER BY q.created_at DESC'
 )->fetchAll();

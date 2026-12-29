@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('student');
 $pdo = db();
-$sid = (int) $user['id'];
+$sid = (string) $user['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submit_quiz') {
     require_csrf();
@@ -15,15 +15,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
     }
 
     $qStmt = $pdo->prepare(
-        'SELECT q.* FROM quizzes q
-         INNER JOIN enrollments e ON e.course_id = q.course_id AND e.student_id = ?
+        'SELECT q.* FROM lms_quizzes q
+         INNER JOIN lms_enrollments e ON e.course_id = q.course_id AND e.student_id = ?
          WHERE q.id = ? AND q.status = "published" LIMIT 1'
     );
     $qStmt->execute([$sid, $quizId]);
     $quiz = $qStmt->fetch();
 
     if ($quiz) {
-        $qs = $pdo->prepare('SELECT * FROM quiz_questions WHERE quiz_id = ? ORDER BY sort_order, id');
+        $qs = $pdo->prepare('SELECT * FROM lms_quiz_questions WHERE quiz_id = ? ORDER BY sort_order, id');
         $qs->execute([$quizId]);
         $questions = $qs->fetchAll();
 
@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
         $passed = $pct >= (float) $quiz['passing_percentage'] ? 1 : 0;
 
         $pdo->prepare(
-            'INSERT INTO quiz_attempts (quiz_id, student_id, answers_json, obtained_marks, total_marks, percentage, passed, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())'
+            'INSERT INTO lms_quiz_attempts (quiz_id, student_id, answers_json, obtained_marks, total_marks, percentage, passed, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())'
         )->execute([$quizId, $sid, json_encode($answers), $obtained, $total, $pct, $passed]);
 
         flash($passed ? 'success' : 'warning', 'Quiz submitted! Score: ' . $obtained . ' / ' . $total . ' (' . $pct . '%).');
@@ -54,15 +54,15 @@ $activeQuiz = null;
 $activeQuestions = [];
 if ($takeId > 0) {
     $qStmt = $pdo->prepare(
-        'SELECT q.*, c.title AS course_title FROM quizzes q
-         INNER JOIN enrollments e ON e.course_id = q.course_id AND e.student_id = ?
-         INNER JOIN courses c ON c.id = q.course_id
+        'SELECT q.*, c.title AS course_title FROM lms_quizzes q
+         INNER JOIN lms_enrollments e ON e.course_id = q.course_id AND e.student_id = ?
+         INNER JOIN lms_courses c ON c.id = q.course_id
          WHERE q.id = ? AND q.status = "published" LIMIT 1'
     );
     $qStmt->execute([$sid, $takeId]);
     $activeQuiz = $qStmt->fetch() ?: null;
     if ($activeQuiz) {
-        $qs = $pdo->prepare('SELECT * FROM quiz_questions WHERE quiz_id = ? ORDER BY sort_order, id');
+        $qs = $pdo->prepare('SELECT * FROM lms_quiz_questions WHERE quiz_id = ? ORDER BY sort_order, id');
         $qs->execute([$takeId]);
         $activeQuestions = $qs->fetchAll();
     }
@@ -70,11 +70,11 @@ if ($takeId > 0) {
 
 $stmt = $pdo->prepare(
     'SELECT q.*, c.title AS course_title,
-            (SELECT COUNT(*) FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
-            (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.student_id = ?) AS my_attempts
-     FROM quizzes q
-     INNER JOIN enrollments e ON e.course_id = q.course_id AND e.student_id = ?
-     INNER JOIN courses c ON c.id = q.course_id
+            (SELECT COUNT(*) FROM lms_quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
+            (SELECT COUNT(*) FROM lms_quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.student_id = ?) AS my_attempts
+     FROM lms_quizzes q
+     INNER JOIN lms_enrollments e ON e.course_id = q.course_id AND e.student_id = ?
+     INNER JOIN lms_courses c ON c.id = q.course_id
      WHERE q.status = "published"
      ORDER BY q.created_at DESC'
 );

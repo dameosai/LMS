@@ -4,9 +4,9 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('teacher');
 $pdo = db();
-$tid = (int) $user['id'];
+$tid = (string) $user['id'];
 
-$cStmt = $pdo->prepare('SELECT id, title FROM courses WHERE teacher_id = ? ORDER BY title');
+$cStmt = $pdo->prepare('SELECT id, title FROM lms_courses WHERE teacher_id = ? ORDER BY title');
 $cStmt->execute([$tid]);
 $courses = $cStmt->fetchAll();
 $selectedCourseId = (int) ($_GET['course_id'] ?? ($courses[0]['id'] ?? 0));
@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
     $courseId = (int) ($_POST['course_id'] ?? 0);
 
-    $own = $pdo->prepare('SELECT id FROM courses WHERE id = ? AND teacher_id = ?');
+    $own = $pdo->prepare('SELECT id FROM lms_courses WHERE id = ? AND teacher_id = ?');
     $own->execute([$courseId, $tid]);
     if ($own->fetchColumn()) {
         if ($action === 'create') {
@@ -24,13 +24,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $description = trim((string) ($_POST['description'] ?? ''));
             $order = (int) ($_POST['sort_order'] ?? 0);
             if ($title !== '') {
-                $pdo->prepare('INSERT INTO course_sections (course_id, title, description, sort_order) VALUES (?, ?, ?, ?)')
+                $pdo->prepare('INSERT INTO lms_course_sections (course_id, title, description, sort_order) VALUES (?, ?, ?, ?)')
                     ->execute([$courseId, $title, $description, $order]);
                 flash('success', 'Section added.');
             }
         } elseif ($action === 'delete') {
             $sid = (int) ($_POST['section_id'] ?? 0);
-            $pdo->prepare('DELETE FROM course_sections WHERE id = ? AND course_id = ?')->execute([$sid, $courseId]);
+            $pdo->prepare('DELETE FROM lms_course_sections WHERE id = ? AND course_id = ?')->execute([$sid, $courseId]);
             flash('success', 'Section removed.');
         }
     }
@@ -40,9 +40,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $sections = [];
 if ($selectedCourseId > 0) {
     $sStmt = $pdo->prepare(
-        'SELECT s.*, (SELECT COUNT(*) FROM lessons l WHERE l.section_id = s.id) AS lesson_count
-         FROM course_sections s
-         INNER JOIN courses c ON c.id = s.course_id
+        'SELECT s.*, (SELECT COUNT(*) FROM lms_lessons l WHERE l.section_id = s.id) AS lesson_count
+         FROM lms_course_sections s
+         INNER JOIN lms_courses c ON c.id = s.course_id
          WHERE s.course_id = ? AND c.teacher_id = ?
          ORDER BY s.sort_order, s.id'
     );

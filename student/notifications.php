@@ -4,16 +4,16 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('student');
 $pdo = db();
-$sid = (int) $user['id'];
+$sid = (string) $user['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'mark_all_read') {
     require_csrf();
-    $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?')->execute([$sid]);
+    $pdo->prepare('UPDATE lms_notifications SET is_read = 1 WHERE user_id = ?')->execute([$sid]);
     flash('success', 'All notifications marked as read.');
     redirect('student/notifications.php');
 }
 
-$stmt = $pdo->prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50');
+$stmt = $pdo->prepare('SELECT * FROM lms_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50');
 $stmt->execute([$sid]);
 $notifications = $stmt->fetchAll();
 

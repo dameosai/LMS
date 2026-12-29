@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('teacher');
 $pdo = db();
-$tid = (int) $user['id'];
+$tid = (string) $user['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
@@ -18,17 +18,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $passing = max(1, min(100, (float) ($_POST['passing_percentage'] ?? 60)));
         $status = ($_POST['status'] ?? 'draft') === 'published' ? 'published' : 'draft';
 
-        $own = $pdo->prepare('SELECT id FROM courses WHERE id = ? AND teacher_id = ?');
+        $own = $pdo->prepare('SELECT id FROM lms_courses WHERE id = ? AND teacher_id = ?');
         $own->execute([$courseId, $tid]);
         if ($own->fetchColumn() && $title !== '') {
             $pdo->prepare(
-                'INSERT INTO quizzes (course_id, teacher_id, title, instructions, time_limit_minutes, passing_percentage, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO lms_quizzes (course_id, teacher_id, title, instructions, time_limit_minutes, passing_percentage, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
             )->execute([$courseId, $tid, $title, $instructions, $timeLimit, $passing, $status]);
             flash('success', 'Quiz created.');
         }
     } elseif ($action === 'add_question') {
         $quizId = (int) ($_POST['quiz_id'] ?? 0);
-        $own = $pdo->prepare('SELECT id FROM quizzes WHERE id = ? AND teacher_id = ?');
+        $own = $pdo->prepare('SELECT id FROM lms_quizzes WHERE id = ? AND teacher_id = ?');
         $own->execute([$quizId, $tid]);
         if ($own->fetchColumn()) {
             $qText = trim((string) ($_POST['question_text'] ?? ''));
@@ -45,31 +45,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if ($qText !== '' && $correct !== '') {
                 $pdo->prepare(
-                    'INSERT INTO quiz_questions (quiz_id, question_text, question_type, options_json, correct_answer, marks) VALUES (?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO lms_quiz_questions (quiz_id, question_text, question_type, options_json, correct_answer, marks) VALUES (?, ?, ?, ?, ?, ?)'
                 )->execute([$quizId, $qText, $qType, $optionsJson, $correct, $marks]);
-                $pdo->prepare('UPDATE quizzes SET total_marks = (SELECT COALESCE(SUM(marks),0) FROM quiz_questions WHERE quiz_id = ?) WHERE id = ?')
+                $pdo->prepare('UPDATE lms_quizzes SET total_marks = (SELECT COALESCE(SUM(marks),0) FROM lms_quiz_questions WHERE quiz_id = ?) WHERE id = ?')
                     ->execute([$quizId, $quizId]);
                 flash('success', 'Question added to quiz.');
             }
         }
     } elseif ($action === 'toggle_publish') {
         $quizId = (int) ($_POST['quiz_id'] ?? 0);
-        $pdo->prepare('UPDATE quizzes SET status = IF(status = "published", "draft", "published") WHERE id = ? AND teacher_id = ?')
+        $pdo->prepare('UPDATE lms_quizzes SET status = IF(status = "published", "draft", "published") WHERE id = ? AND teacher_id = ?')
             ->execute([$quizId, $tid]);
         flash('success', 'Quiz status updated.');
     }
     redirect('teacher/quizzes.php');
 }
 
-$cStmt = $pdo->prepare('SELECT id, title FROM courses WHERE teacher_id = ? ORDER BY title');
+$cStmt = $pdo->prepare('SELECT id, title FROM lms_courses WHERE teacher_id = ? ORDER BY title');
 $cStmt->execute([$tid]);
 $courses = $cStmt->fetchAll();
 
 $qStmt = $pdo->prepare(
     'SELECT q.*, c.title AS course_title,
-            (SELECT COUNT(*) FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
-            (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
-     FROM quizzes q INNER JOIN courses c ON c.id = q.course_id
+            (SELECT COUNT(*) FROM lms_quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
+            (SELECT COUNT(*) FROM lms_quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
+     FROM lms_quizzes q INNER JOIN lms_courses c ON c.id = q.course_id
      WHERE q.teacher_id = ? ORDER BY q.created_at DESC'
 );
 $qStmt->execute([$tid]);

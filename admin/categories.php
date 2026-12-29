@@ -15,21 +15,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($name === '') {
             flash('danger', 'Category name is required.');
         } else {
-            $slug = unique_slug($pdo, 'categories', $name);
-            $pdo->prepare('INSERT INTO categories (name, slug, description) VALUES (?, ?, ?)')->execute([$name, $slug, $description]);
+            $slug = unique_slug($pdo, 'lms_categories', $name);
+            $pdo->prepare('INSERT INTO lms_categories (name, slug, description) VALUES (?, ?, ?)')->execute([$name, $slug, $description]);
             flash('success', 'Category added.');
         }
     } elseif ($action === 'delete') {
         $id = (int) ($_POST['category_id'] ?? 0);
-        $pdo->prepare('DELETE FROM categories WHERE id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM lms_categories WHERE id = ?')->execute([$id]);
         flash('success', 'Category deleted.');
     }
     redirect('admin/categories.php');
 }
 
 $categories = $pdo->query(
-    'SELECT cat.*, (SELECT COUNT(*) FROM courses c WHERE c.category_id = cat.id) AS course_count
-     FROM categories cat ORDER BY cat.name'
+    'SELECT cat.*, (SELECT COUNT(*) FROM lms_courses c WHERE c.category_id = cat.id) AS course_count
+     FROM lms_categories cat ORDER BY cat.name'
 )->fetchAll();
 
 $pageTitle = 'Categories';

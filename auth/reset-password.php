@@ -5,7 +5,6 @@ require_once dirname(__DIR__) . '/db/config.php';
 
 $token = trim((string) ($_GET['token'] ?? $_POST['token'] ?? ''));
 $error = '';
-$success = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
@@ -21,19 +20,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($password !== $confirm) {
             $error = 'Passwords do not match.';
         } else {
+            $pdo = db();
             $hashed = hash('sha256', $token);
-            $stmt = db()->prepare(
-                'SELECT id FROM users WHERE reset_token = ? AND reset_expires_at >= NOW() AND status = "active" LIMIT 1'
-            );
+            $stmt = $pdo->prepare('SELECT email FROM password_resets WHERE token = ? AND expires_at >= NOW() LIMIT 1');
             $stmt->execute([$hashed]);
-            $user = $stmt->fetch();
+            $email = $stmt->fetchColumn();
 
-            if (!$user) {
+            if (!$email) {
                 $error = 'This reset link is invalid or has expired.';
             } else {
-                db()->prepare(
-                    'UPDATE users SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL WHERE id = ?'
-                )->execute([password_hash($password, PASSWORD_DEFAULT), (int) $user['id']]);
+                $pdo->prepare('UPDATE users SET password = ?, failed_attempts = 0, locked_until = NULL WHERE email = ?')
+                    ->execute([hash_password_secure($password), (string) $email]);
+                $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([(string) $email]);
                 flash('success', 'Your password has been updated. Please sign in.');
                 redirect('auth/login.php');
             }
@@ -45,10 +43,9 @@ $pageTitle = 'Reset Password';
 require dirname(__DIR__) . '/assets/component/auth/auth-header.php';
 ?>
 <h1 class="auth-heading">Reset password</h1>
-<p class="auth-subtitle">Choose a strong new password for your account.</p>
+<p class="auth-subtitle">Choose a strong new password for your DameosAI account.</p>
 
 <?php if ($error !== ''): ?><div class="alert alert-danger" role="alert"><?= e($error) ?></div><?php endif; ?>
-<?php if ($success !== ''): ?><div class="alert alert-success" role="status"><?= e($success) ?></div><?php endif; ?>
 
 <form method="post" action="<?= e(url('auth/reset-password.php')) ?>" data-auth-form>
     <?= csrf_field() ?>

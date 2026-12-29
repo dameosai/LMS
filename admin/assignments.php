@@ -7,9 +7,9 @@ $pdo = db();
 
 $assignments = $pdo->query(
     'SELECT a.*, c.title AS course_title, u.name AS teacher_name,
-            (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) AS submission_count
-     FROM assignments a
-     INNER JOIN courses c ON c.id = a.course_id
+            (SELECT COUNT(*) FROM lms_assignment_submissions s WHERE s.assignment_id = a.id) AS submission_count
+     FROM lms_assignments a
+     INNER JOIN lms_courses c ON c.id = a.course_id
      INNER JOIN users u ON u.id = a.teacher_id
      ORDER BY a.created_at DESC'
 )->fetchAll();

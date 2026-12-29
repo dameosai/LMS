@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('teacher');
 $pdo = db();
-$tid = (int) $user['id'];
+$tid = (string) $user['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grade') {
     require_csrf();
@@ -13,8 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grade
     $feedback = trim((string) ($_POST['feedback'] ?? ''));
 
     $stmt = $pdo->prepare(
-        'SELECT s.id, s.student_id, a.title, a.max_marks FROM assignment_submissions s
-         INNER JOIN assignments a ON a.id = s.assignment_id
+        'SELECT s.id, s.student_id, a.title, a.max_marks FROM lms_assignment_submissions s
+         INNER JOIN lms_assignments a ON a.id = s.assignment_id
          WHERE s.id = ? AND a.teacher_id = ? LIMIT 1'
     );
     $stmt->execute([$subId, $tid]);
@@ -23,9 +23,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grade
     if ($row) {
         $bounded = max(0, min((float) $row['max_marks'], $marks));
         $pdo->prepare(
-            'UPDATE assignment_submissions SET marks_obtained = ?, feedback = ?, status = "reviewed", reviewed_by = ?, reviewed_at = NOW() WHERE id = ?'
+            'UPDATE lms_assignment_submissions SET marks_obtained = ?, feedback = ?, status = "reviewed", reviewed_by = ?, reviewed_at = NOW() WHERE id = ?'
         )->execute([$bounded, $feedback, $tid, $subId]);
-        notify($pdo, (int) $row['student_id'], 'Assignment Reviewed', 'Your submission for "' . $row['title'] . '" has been graded.', 'success', 'student/results.php');
+        notify($pdo, (string) $row['student_id'], 'Assignment Reviewed', 'Your submission for "' . $row['title'] . '" has been graded.', 'success', 'student/results.php');
         flash('success', 'Submission graded and student notified.');
     }
     redirect('teacher/submissions.php');
@@ -33,10 +33,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grade
 
 $stmt = $pdo->prepare(
     'SELECT s.*, u.name AS student_name, u.email AS student_email, a.title AS assignment_title, a.max_marks, c.title AS course_title
-     FROM assignment_submissions s
+     FROM lms_assignment_submissions s
      INNER JOIN users u ON u.id = s.student_id
-     INNER JOIN assignments a ON a.id = s.assignment_id
-     INNER JOIN courses c ON c.id = a.course_id
+     INNER JOIN lms_assignments a ON a.id = s.assignment_id
+     INNER JOIN lms_courses c ON c.id = a.course_id
      WHERE a.teacher_id = ?
      ORDER BY s.submitted_at DESC'
 );

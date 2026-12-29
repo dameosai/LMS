@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('teacher');
 $pdo = db();
-$tid = (int) $user['id'];
+$tid = (string) $user['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $status = ($_POST['status'] ?? 'published') === 'draft' ? 'draft' : 'published';
         $attachment = null;
 
-        $own = $pdo->prepare('SELECT id FROM courses WHERE id = ? AND teacher_id = ?');
+        $own = $pdo->prepare('SELECT id FROM lms_courses WHERE id = ? AND teacher_id = ?');
         $own->execute([$courseId, $tid]);
         if (!$own->fetchColumn()) {
             flash('danger', 'Invalid course selection.');
@@ -37,25 +37,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($title !== '') {
             $pdo->prepare(
-                'INSERT INTO assignments (course_id, teacher_id, title, instructions, attachment_path, due_date, max_marks, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO lms_assignments (course_id, teacher_id, title, instructions, attachment_path, due_date, max_marks, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([$courseId, $tid, $title, $instructions, $attachment, $dueDate !== '' ? $dueDate : null, $maxMarks, $status]);
             flash('success', 'Assignment created.');
         }
     } elseif ($action === 'delete') {
-        $pdo->prepare('DELETE FROM assignments WHERE id = ? AND teacher_id = ?')->execute([(int) ($_POST['assignment_id'] ?? 0), $tid]);
+        $pdo->prepare('DELETE FROM lms_assignments WHERE id = ? AND teacher_id = ?')->execute([(int) ($_POST['assignment_id'] ?? 0), $tid]);
         flash('success', 'Assignment deleted.');
     }
     redirect('teacher/assignments.php');
 }
 
-$cStmt = $pdo->prepare('SELECT id, title FROM courses WHERE teacher_id = ? ORDER BY title');
+$cStmt = $pdo->prepare('SELECT id, title FROM lms_courses WHERE teacher_id = ? ORDER BY title');
 $cStmt->execute([$tid]);
 $courses = $cStmt->fetchAll();
 
 $aStmt = $pdo->prepare(
     'SELECT a.*, c.title AS course_title,
-            (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) AS submission_count
-     FROM assignments a INNER JOIN courses c ON c.id = a.course_id
+            (SELECT COUNT(*) FROM lms_assignment_submissions s WHERE s.assignment_id = a.id) AS submission_count
+     FROM lms_assignments a INNER JOIN lms_courses c ON c.id = a.course_id
      WHERE a.teacher_id = ? ORDER BY a.created_at DESC'
 );
 $aStmt->execute([$tid]);

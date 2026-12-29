@@ -16,13 +16,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('danger', 'Title and message are required.');
     } else {
         $sql = match ($audience) {
-            'students' => 'SELECT id FROM users WHERE role = "student" AND status = "active"',
-            'teachers' => 'SELECT id FROM users WHERE role = "teacher" AND status = "active"',
-            default => 'SELECT id FROM users WHERE status = "active"',
+            'students' => "SELECT u.id FROM users u LEFT JOIN lms_user_roles r ON r.user_id = u.id WHERE u.status = 'active' AND u.role <> 'admin' AND COALESCE(r.lms_role, 'student') = 'student'",
+            'teachers' => "SELECT u.id FROM users u INNER JOIN lms_user_roles r ON r.user_id = u.id WHERE u.status = 'active' AND r.lms_role = 'teacher'",
+            default => "SELECT id FROM users WHERE status = 'active'",
         };
         $targets = $pdo->query($sql)->fetchAll(PDO::FETCH_COLUMN);
         foreach ($targets as $uid) {
-            notify($pdo, (int) $uid, $title, $message, $type);
+            notify($pdo, (string) $uid, $title, $message, $type);
         }
         flash('success', 'Notification sent to ' . count($targets) . ' user(s).');
     }
@@ -30,11 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $notifications = $pdo->query(
-    'SELECT n.*, u.name AS user_name, u.role AS user_role
-     FROM notifications n
+    "SELECT n.*, u.name AS user_name, IF(u.role = 'admin', 'admin', COALESCE(r.lms_role, 'student')) AS user_role
+     FROM lms_notifications n
      INNER JOIN users u ON u.id = n.user_id
+     LEFT JOIN lms_user_roles r ON r.user_id = u.id
      ORDER BY n.created_at DESC
-     LIMIT 30'
+     LIMIT 30"
 )->fetchAll();
 
 $pageTitle = 'Notifications';

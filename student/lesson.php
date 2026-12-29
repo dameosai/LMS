@@ -4,15 +4,15 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('student');
 $pdo = db();
-$sid = (int) $user['id'];
+$sid = (string) $user['id'];
 
 $lessonId = (int) ($_GET['id'] ?? $_POST['lesson_id'] ?? 0);
 $stmt = $pdo->prepare(
     'SELECT l.*, c.title AS course_title, s.title AS section_title, e.id AS enrollment_id
-     FROM lessons l
-     INNER JOIN courses c ON c.id = l.course_id
-     INNER JOIN course_sections s ON s.id = l.section_id
-     INNER JOIN enrollments e ON e.course_id = c.id AND e.student_id = ?
+     FROM lms_lessons l
+     INNER JOIN lms_courses c ON c.id = l.course_id
+     INNER JOIN lms_course_sections s ON s.id = l.section_id
+     INNER JOIN lms_enrollments e ON e.course_id = c.id AND e.student_id = ?
      WHERE l.id = ? LIMIT 1'
 );
 $stmt->execute([$sid, $lessonId]);
@@ -25,27 +25,27 @@ if (!$lesson) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'complete') {
     require_csrf();
-    $pdo->prepare('INSERT IGNORE INTO lesson_progress (enrollment_id, lesson_id, student_id) VALUES (?, ?, ?)')
+    $pdo->prepare('INSERT IGNORE INTO lms_lesson_progress (enrollment_id, lesson_id, student_id) VALUES (?, ?, ?)')
         ->execute([(int) $lesson['enrollment_id'], $lessonId, $sid]);
 
     $prog = get_course_progress($pdo, $sid, (int) $lesson['course_id']);
     if ($prog['total'] > 0 && $prog['percent'] >= 100) {
-        $pdo->prepare('UPDATE enrollments SET status = "completed", completed_at = NOW() WHERE id = ?')
+        $pdo->prepare('UPDATE lms_enrollments SET status = "completed", completed_at = NOW() WHERE id = ?')
             ->execute([(int) $lesson['enrollment_id']]);
     }
     flash('success', 'Lesson marked as completed.');
     redirect('student/lesson.php?id=' . $lessonId);
 }
 
-$doneStmt = $pdo->prepare('SELECT COUNT(*) FROM lesson_progress WHERE student_id = ? AND lesson_id = ?');
+$doneStmt = $pdo->prepare('SELECT COUNT(*) FROM lms_lesson_progress WHERE student_id = ? AND lesson_id = ?');
 $doneStmt->execute([$sid, $lessonId]);
 $isDone = (int) $doneStmt->fetchColumn() > 0;
 
 $navStmt = $pdo->prepare(
     'SELECT l.id, l.title, IF(lp.id IS NOT NULL, 1, 0) AS is_done
-     FROM lessons l
-     INNER JOIN course_sections s ON s.id = l.section_id
-     LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id AND lp.student_id = ?
+     FROM lms_lessons l
+     INNER JOIN lms_course_sections s ON s.id = l.section_id
+     LEFT JOIN lms_lesson_progress lp ON lp.lesson_id = l.id AND lp.student_id = ?
      WHERE l.course_id = ?
      ORDER BY s.sort_order, l.sort_order, l.id'
 );

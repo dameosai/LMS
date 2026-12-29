@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('student');
 $pdo = db();
-$sid = (int) $user['id'];
+$sid = (string) $user['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submit') {
     require_csrf();
@@ -12,8 +12,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
     $text = trim((string) ($_POST['submission_text'] ?? ''));
 
     $check = $pdo->prepare(
-        'SELECT a.id, a.due_date, a.teacher_id, a.title FROM assignments a
-         INNER JOIN enrollments e ON e.course_id = a.course_id AND e.student_id = ?
+        'SELECT a.id, a.due_date, a.teacher_id, a.title FROM lms_assignments a
+         INNER JOIN lms_enrollments e ON e.course_id = a.course_id AND e.student_id = ?
          WHERE a.id = ? AND a.status = "published" LIMIT 1'
     );
     $check->execute([$sid, $assignmentId]);
@@ -41,12 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
         $status = $isLate ? 'late' : 'submitted';
 
         $pdo->prepare(
-            'INSERT INTO assignment_submissions (assignment_id, student_id, submission_text, file_path, submitted_at, status)
+            'INSERT INTO lms_assignment_submissions (assignment_id, student_id, submission_text, file_path, submitted_at, status)
              VALUES (?, ?, ?, ?, NOW(), ?)
              ON DUPLICATE KEY UPDATE submission_text = VALUES(submission_text), file_path = COALESCE(VALUES(file_path), file_path), submitted_at = NOW(), status = VALUES(status)'
         )->execute([$assignmentId, $sid, $text, $filePath, $status]);
 
-        notify($pdo, (int) $assignment['teacher_id'], 'New Submission', $user['name'] . ' submitted "' . $assignment['title'] . '".', 'info', 'teacher/submissions.php');
+        notify($pdo, (string) $assignment['teacher_id'], 'New Submission', $user['name'] . ' submitted "' . $assignment['title'] . '".', 'info', 'teacher/submissions.php');
         flash('success', 'Assignment submitted.');
     }
     redirect('student/assignments.php');
@@ -55,10 +55,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'submi
 $stmt = $pdo->prepare(
     'SELECT a.*, c.title AS course_title,
             s.submission_text, s.file_path AS sub_file, s.submitted_at, s.status AS sub_status, s.marks_obtained, s.feedback
-     FROM assignments a
-     INNER JOIN enrollments e ON e.course_id = a.course_id AND e.student_id = ?
-     INNER JOIN courses c ON c.id = a.course_id
-     LEFT JOIN assignment_submissions s ON s.assignment_id = a.id AND s.student_id = ?
+     FROM lms_assignments a
+     INNER JOIN lms_enrollments e ON e.course_id = a.course_id AND e.student_id = ?
+     INNER JOIN lms_courses c ON c.id = a.course_id
+     LEFT JOIN lms_assignment_submissions s ON s.assignment_id = a.id AND s.student_id = ?
      WHERE a.status = "published"
      ORDER BY a.due_date IS NULL, a.due_date ASC'
 );

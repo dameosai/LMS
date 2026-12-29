@@ -7,16 +7,16 @@ $pdo = db();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete') {
     require_csrf();
-    $pdo->prepare('DELETE FROM lessons WHERE id = ?')->execute([(int) ($_POST['lesson_id'] ?? 0)]);
+    $pdo->prepare('DELETE FROM lms_lessons WHERE id = ?')->execute([(int) ($_POST['lesson_id'] ?? 0)]);
     flash('success', 'Lesson removed.');
     redirect('admin/lessons.php');
 }
 
 $lessons = $pdo->query(
     'SELECT l.*, c.title AS course_title, s.title AS section_title
-     FROM lessons l
-     INNER JOIN courses c ON c.id = l.course_id
-     INNER JOIN course_sections s ON s.id = l.section_id
+     FROM lms_lessons l
+     INNER JOIN lms_courses c ON c.id = l.course_id
+     INNER JOIN lms_course_sections s ON s.id = l.section_id
      ORDER BY c.title, s.sort_order, l.sort_order'
 )->fetchAll();
 

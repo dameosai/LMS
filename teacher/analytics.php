@@ -4,15 +4,15 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('teacher');
 $pdo = db();
-$tid = (int) $user['id'];
+$tid = (string) $user['id'];
 
 $stmt = $pdo->prepare(
     'SELECT c.title, c.status,
-            (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS enrollments,
-            (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
-            (SELECT COUNT(*) FROM assignments a WHERE a.course_id = c.id) AS assignments,
-            (SELECT COALESCE(AVG(qa.percentage), 0) FROM quiz_attempts qa INNER JOIN quizzes q ON q.id = qa.quiz_id WHERE q.course_id = c.id) AS avg_quiz
-     FROM courses c WHERE c.teacher_id = ? ORDER BY enrollments DESC, c.title'
+            (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS enrollments,
+            (SELECT COUNT(*) FROM lms_lessons l WHERE l.course_id = c.id) AS lessons,
+            (SELECT COUNT(*) FROM lms_assignments a WHERE a.course_id = c.id) AS assignments,
+            (SELECT COALESCE(AVG(qa.percentage), 0) FROM lms_quiz_attempts qa INNER JOIN lms_quizzes q ON q.id = qa.quiz_id WHERE q.course_id = c.id) AS avg_quiz
+     FROM lms_courses c WHERE c.teacher_id = ? ORDER BY enrollments DESC, c.title'
 );
 $stmt->execute([$tid]);
 $analytics = $stmt->fetchAll();

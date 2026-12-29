@@ -4,12 +4,12 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('teacher');
 $pdo = db();
-$tid = (int) $user['id'];
+$tid = (string) $user['id'];
 
 $stmt = $pdo->prepare(
     'SELECT u.id, u.name, u.email, c.id AS course_id, c.title AS course_title, e.enrolled_at, e.status
-     FROM enrollments e
-     INNER JOIN courses c ON c.id = e.course_id
+     FROM lms_enrollments e
+     INNER JOIN lms_courses c ON c.id = e.course_id
      INNER JOIN users u ON u.id = e.student_id
      WHERE c.teacher_id = ?
      ORDER BY e.enrolled_at DESC'
@@ -30,7 +30,7 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
             <?php if ($rows === []): ?>
                 <tr><td colspan="6" class="text-muted">No students enrolled in your courses yet.</td></tr>
             <?php else: foreach ($rows as $r):
-                $prog = get_course_progress($pdo, (int) $r['id'], (int) $r['course_id']);
+                $prog = get_course_progress($pdo, (string) $r['id'], (int) $r['course_id']);
             ?>
                 <tr>
                     <td><strong><?= e($r['name']) ?></strong></td>

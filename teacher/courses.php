@@ -7,12 +7,12 @@ $pdo = db();
 
 $stmt = $pdo->prepare(
     'SELECT c.*, cat.name AS category_name,
-            (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS student_count,
-            (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
-     FROM courses c LEFT JOIN categories cat ON cat.id = c.category_id
+            (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS student_count,
+            (SELECT COUNT(*) FROM lms_lessons l WHERE l.course_id = c.id) AS lesson_count
+     FROM lms_courses c LEFT JOIN lms_categories cat ON cat.id = c.category_id
      WHERE c.teacher_id = ? ORDER BY c.created_at DESC'
 );
-$stmt->execute([(int) $user['id']]);
+$stmt->execute([(string) $user['id']]);
 $courses = $stmt->fetchAll();
 
 $pageTitle = 'My Courses';

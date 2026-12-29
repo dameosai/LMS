@@ -11,42 +11,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'create') {
         $title = trim((string) ($_POST['title'] ?? ''));
-        $teacherId = (int) ($_POST['teacher_id'] ?? 0);
+        $teacherId = trim((string) ($_POST['teacher_id'] ?? ''));
         $categoryId = (int) ($_POST['category_id'] ?? 0) ?: null;
         $level = in_array($_POST['level'] ?? '', ['beginner', 'intermediate', 'advanced'], true) ? $_POST['level'] : 'beginner';
         $status = in_array($_POST['status'] ?? '', ['draft', 'published', 'archived'], true) ? $_POST['status'] : 'draft';
         $duration = trim((string) ($_POST['duration'] ?? ''));
         $description = trim((string) ($_POST['description'] ?? ''));
 
-        if ($title === '' || $teacherId <= 0) {
+        if ($title === '' || $teacherId === '') {
             flash('danger', 'Course title and teacher are required.');
         } else {
-            $slug = unique_slug($pdo, 'courses', $title);
+            $slug = unique_slug($pdo, 'lms_courses', $title);
             $pdo->prepare(
-                'INSERT INTO courses (category_id, teacher_id, title, slug, description, level, duration, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO lms_courses (category_id, teacher_id, title, slug, description, level, duration, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([$categoryId, $teacherId, $title, $slug, $description, $level, $duration ?: null, $status]);
             flash('success', 'Course created.');
         }
     } elseif ($action === 'status') {
         $courseId = (int) ($_POST['course_id'] ?? 0);
         $status = in_array($_POST['status'] ?? '', ['draft', 'published', 'archived'], true) ? $_POST['status'] : 'draft';
-        $pdo->prepare('UPDATE courses SET status = ? WHERE id = ?')->execute([$status, $courseId]);
+        $pdo->prepare('UPDATE lms_courses SET status = ? WHERE id = ?')->execute([$status, $courseId]);
         flash('success', 'Course status updated.');
     } elseif ($action === 'delete') {
         $courseId = (int) ($_POST['course_id'] ?? 0);
-        $pdo->prepare('DELETE FROM courses WHERE id = ?')->execute([$courseId]);
+        $pdo->prepare('DELETE FROM lms_courses WHERE id = ?')->execute([$courseId]);
         flash('success', 'Course deleted.');
     }
     redirect('admin/courses.php');
 }
 
-$categories = $pdo->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
-$teachers = $pdo->query('SELECT id, name FROM users WHERE role = "teacher" AND status = "active" ORDER BY name')->fetchAll();
+$categories = $pdo->query('SELECT id, name FROM lms_categories ORDER BY name')->fetchAll();
+$teachers = $pdo->query("SELECT u.id, u.name FROM users u INNER JOIN lms_user_roles r ON r.user_id = u.id WHERE r.lms_role = 'teacher' AND u.status = 'active' ORDER BY u.name")->fetchAll();
 $courses = $pdo->query(
     'SELECT c.*, cat.name AS category_name, u.name AS teacher_name,
-            (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS student_count
-     FROM courses c
-     LEFT JOIN categories cat ON cat.id = c.category_id
+            (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS student_count
+     FROM lms_courses c
+     LEFT JOIN lms_categories cat ON cat.id = c.category_id
      LEFT JOIN users u ON u.id = c.teacher_id
      ORDER BY c.created_at DESC'
 )->fetchAll();
@@ -69,7 +69,7 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
             <label>Instructor</label>
             <select class="form-control" name="teacher_id" required>
                 <option value="">Select teacher</option>
-                <?php foreach ($teachers as $t): ?><option value="<?= (int) $t['id'] ?>"><?= e($t['name']) ?></option><?php endforeach; ?>
+                <?php foreach ($teachers as $t): ?><option value="<?= e((string) $t['id']) ?>"><?= e($t['name']) ?></option><?php endforeach; ?>
             </select>
         </div>
         <div class="form-group">

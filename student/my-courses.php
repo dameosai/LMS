@@ -4,13 +4,13 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('student');
 $pdo = db();
-$sid = (int) $user['id'];
+$sid = (string) $user['id'];
 
 $stmt = $pdo->prepare(
     'SELECT c.*, cat.name AS category_name, u.name AS teacher_name
-     FROM enrollments e
-     INNER JOIN courses c ON c.id = e.course_id
-     LEFT JOIN categories cat ON cat.id = c.category_id
+     FROM lms_enrollments e
+     INNER JOIN lms_courses c ON c.id = e.course_id
+     LEFT JOIN lms_categories cat ON cat.id = c.category_id
      LEFT JOIN users u ON u.id = c.teacher_id
      WHERE e.student_id = ?
      ORDER BY e.enrolled_at DESC'

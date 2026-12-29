@@ -28,17 +28,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($title === '') {
         flash('danger', 'Course title is required.');
     } else {
-        $slug = unique_slug($pdo, 'courses', $title);
+        $slug = unique_slug($pdo, 'lms_courses', $title);
         $pdo->prepare(
-            'INSERT INTO courses (category_id, teacher_id, title, slug, description, objectives, thumbnail, level, duration, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        )->execute([$categoryId, (int) $user['id'], $title, $slug, $description, $objectives, $thumbnail, $level, $duration ?: null, $status]);
+            'INSERT INTO lms_courses (category_id, teacher_id, title, slug, description, objectives, thumbnail, level, duration, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$categoryId, (string) $user['id'], $title, $slug, $description, $objectives, $thumbnail, $level, $duration ?: null, $status]);
         $newId = (int) $pdo->lastInsertId();
         flash('success', $status === 'published' ? 'Course published!' : 'Course saved as draft.');
         redirect('teacher/edit-course.php?id=' . $newId);
     }
 }
 
-$categories = $pdo->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
+$categories = $pdo->query('SELECT id, name FROM lms_categories ORDER BY name')->fetchAll();
 
 $pageTitle = 'Create Course';
 $activeNav = 'create-course';

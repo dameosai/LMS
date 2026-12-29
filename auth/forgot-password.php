@@ -19,27 +19,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $error = 'Please enter a valid email address.';
         } else {
-            $stmt = db()->prepare('SELECT id, name, email FROM users WHERE email = ? AND status = "active" LIMIT 1');
+            $pdo = db();
+            $stmt = $pdo->prepare('SELECT id, name, email FROM users WHERE email = ? AND status = "active" LIMIT 1');
             $stmt->execute([$email]);
             $user = $stmt->fetch();
 
             if ($user) {
-                $token = bin2hex(random_bytes(32));
+                $rawToken = bin2hex(random_bytes(32));
+                $hashedToken = hash('sha256', $rawToken);
                 $expires = date('Y-m-d H:i:s', time() + 3600);
-                db()->prepare('UPDATE users SET reset_token = ?, reset_expires_at = ? WHERE id = ?')
-                    ->execute([hash('sha256', $token), $expires, (int) $user['id']]);
-                notify(
-                    db(),
-                    (int) $user['id'],
-                    'Password Reset Requested',
-                    'A password reset was requested for your account.',
-                    'warning',
-                    'auth/reset-password.php'
-                );
+
+                $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
+                $pdo->prepare('INSERT INTO password_resets (email, token, expires_at) VALUES (?, ?, ?)')
+                    ->execute([$email, $hashedToken, $expires]);
+
+                $resetUrl = APP_URL . '/auth/reset-password.php?token=' . urlencode($rawToken);
+                $body = '<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #E2E8F0;border-radius:12px;">'
+                    . '<h2 style="color:#2563EB;margin-top:0">DameosAI LMS</h2>'
+                    . '<p>Hello ' . e((string) $user['name']) . ',</p>'
+                    . '<p>Click the button below to reset your password. This link expires in 1 hour.</p>'
+                    . '<p style="margin:24px 0"><a href="' . e($resetUrl) . '" style="background:#2563EB;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">Reset Password</a></p>'
+                    . '<p style="color:#64748B;font-size:12px">If you did not request this, you can safely ignore this email.</p>'
+                    . '</div>';
+
+                lms_send_email($email, 'Reset Your Password - DameosAI LMS', $body, env('SMTP_USER_NO_REPLY', env('SMTP_USER_LEARNING')), 'DameosAI LMS');
             }
 
-            // Always show generic response to prevent account enumeration
-            $message = 'If an active account matches that email, password reset instructions have been prepared.';
+            $message = 'If an active account matches that email, a password reset link has been sent.';
         }
     }
 }
@@ -48,7 +54,7 @@ $pageTitle = 'Forgot Password';
 require dirname(__DIR__) . '/assets/component/auth/auth-header.php';
 ?>
 <h1 class="auth-heading">Forgot password</h1>
-<p class="auth-subtitle">Enter your email address to request a password reset link.</p>
+<p class="auth-subtitle">Enter your email address to receive a password reset link.</p>
 
 <?php if ($error !== ''): ?><div class="alert alert-danger" role="alert"><?= e($error) ?></div><?php endif; ?>
 <?php if ($message !== ''): ?><div class="alert alert-success" role="status"><?= e($message) ?></div><?php endif; ?>
@@ -59,7 +65,7 @@ require dirname(__DIR__) . '/assets/component/auth/auth-header.php';
         <label for="email">Email address</label>
         <input class="form-control" type="email" id="email" name="email" value="<?= e($email) ?>" autocomplete="email" required autofocus>
     </div>
-    <button type="submit" class="btn-primary" data-loading-text="Submitting...">Send Reset Request</button>
+    <button type="submit" class="btn-primary" data-loading-text="Sending...">Send Reset Link</button>
 </form>
 
 <div class="auth-links">

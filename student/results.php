@@ -4,13 +4,13 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db/config.php';
 $user = require_role('student');
 $pdo = db();
-$sid = (int) $user['id'];
+$sid = (string) $user['id'];
 
 $qStmt = $pdo->prepare(
     'SELECT qa.*, q.title AS quiz_title, c.title AS course_title
-     FROM quiz_attempts qa
-     INNER JOIN quizzes q ON q.id = qa.quiz_id
-     INNER JOIN courses c ON c.id = q.course_id
+     FROM lms_quiz_attempts qa
+     INNER JOIN lms_quizzes q ON q.id = qa.quiz_id
+     INNER JOIN lms_courses c ON c.id = q.course_id
      WHERE qa.student_id = ?
      ORDER BY qa.submitted_at DESC'
 );
@@ -19,9 +19,9 @@ $attempts = $qStmt->fetchAll();
 
 $aStmt = $pdo->prepare(
     'SELECT s.*, a.title AS assignment_title, a.max_marks, c.title AS course_title
-     FROM assignment_submissions s
-     INNER JOIN assignments a ON a.id = s.assignment_id
-     INNER JOIN courses c ON c.id = a.course_id
+     FROM lms_assignment_submissions s
+     INNER JOIN lms_assignments a ON a.id = s.assignment_id
+     INNER JOIN lms_courses c ON c.id = a.course_id
      WHERE s.student_id = ?
      ORDER BY s.submitted_at DESC'
 );

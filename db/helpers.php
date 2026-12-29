@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * DameosAI LMS - Shared Application, Security & Database Helpers
+ * DameosAI LMS - Shared Application, Security, Hex JWT & PHPMailer Helpers
  */
 
 // =========================================================================
@@ -33,6 +33,15 @@ function redirect(string $path): never
 }
 
 // =========================================================================
+// Password Hashing (matches DameosAI Argon2id standard)
+// =========================================================================
+function hash_password_secure(string $password): string
+{
+    $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    return password_hash($password, $algo);
+}
+
+// =========================================================================
 // CSRF Protection
 // =========================================================================
 function csrf_token(): string
@@ -59,8 +68,7 @@ function require_csrf(): void
 {
     if (!verify_csrf()) {
         flash('danger', 'Your session token expired. Please try again.');
-        $back = $_SERVER['HTTP_REFERER'] ?? url('auth/login.php');
-        redirect($back);
+        redirect($_SERVER['HTTP_REFERER'] ?? url('auth/login.php'));
     }
 }
 
@@ -80,32 +88,213 @@ function get_flashes(): array
 }
 
 // =========================================================================
-// Authentication & Role Authorization
+// Hexadecimal JWT Helpers (shared JWT_SECRET with DameosAI)
 // =========================================================================
-function current_user(): ?array
+function base64url_encode(string $data): string
 {
-    if (empty($_SESSION['user_id'])) {
+    return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+}
+
+function base64url_decode(string $data): string
+{
+    $decoded = base64_decode(strtr($data, '-_', '+/'), true);
+    return $decoded === false ? '' : $decoded;
+}
+
+function jwt_to_hex(string $jwt): string
+{
+    return bin2hex($jwt);
+}
+
+function hex_to_jwt(string $hex): ?string
+{
+    $clean = trim($hex);
+    if ($clean === '' || (strlen($clean) % 2) !== 0 || !ctype_xdigit($clean)) {
+        return null;
+    }
+    $raw = hex2bin($clean);
+    return $raw === false ? null : $raw;
+}
+
+function generate_jwt_hex(array $payload): string
+{
+    if (JWT_SECRET === '') {
+        throw new RuntimeException('JWT_SECRET is not configured in the shared .env file.');
+    }
+    $header = base64url_encode((string) json_encode(['alg' => 'HS256', 'typ' => 'JWT']));
+    $body = base64url_encode((string) json_encode($payload));
+    $sig = base64url_encode(hash_hmac('sha256', "{$header}.{$body}", JWT_SECRET, true));
+    return jwt_to_hex("{$header}.{$body}.{$sig}");
+}
+
+function verify_jwt_hex(?string $token): ?array
+{
+    if (!$token || JWT_SECRET === '') {
         return null;
     }
 
-    static $cached = null;
-    if (is_array($cached) && (int) $cached['id'] === (int) $_SESSION['user_id']) {
-        return $cached;
+    // Accept hex-encoded JWT (primary) or standard dot-separated JWT (SSO compatibility)
+    $jwt = str_contains($token, '.') ? $token : hex_to_jwt($token);
+    if ($jwt === null || substr_count($jwt, '.') !== 2) {
+        return null;
     }
 
+    [$header, $payload, $signature] = explode('.', $jwt, 3);
+    $headerJson = json_decode(base64url_decode($header), true);
+    if (!is_array($headerJson) || ($headerJson['alg'] ?? '') !== 'HS256') {
+        return null;
+    }
+
+    $expected = base64url_encode(hash_hmac('sha256', "{$header}.{$payload}", JWT_SECRET, true));
+    if (!hash_equals($expected, $signature)) {
+        return null;
+    }
+
+    $decoded = json_decode(base64url_decode($payload), true);
+    if (!is_array($decoded) || empty($decoded['id'])) {
+        return null;
+    }
+    if (!isset($decoded['exp']) || !is_numeric($decoded['exp']) || (int) $decoded['exp'] < time()) {
+        return null;
+    }
+    return $decoded;
+}
+
+function set_jwt_hex_cookie(string $hexJwt, int $expiresAt): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    setcookie(LMS_JWT_COOKIE, $hexJwt, [
+        'expires' => $expiresAt,
+        'path' => '/',
+        'domain' => '',
+        'secure' => IS_SECURE_CONN,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function clear_jwt_cookie(): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    $opts = [
+        'expires' => time() - 3600,
+        'path' => '/',
+        'domain' => '',
+        'secure' => IS_SECURE_CONN,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ];
+    setcookie(LMS_JWT_COOKIE, '', $opts);
+    setcookie(DAMEOSAI_JWT_COOKIE, '', $opts);
+    setcookie('dameosai_jwt_token', '', $opts);
+}
+
+function client_ip_address(): string
+{
+    $ip = (string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '');
+    return substr(trim($ip), 0, 45);
+}
+
+// =========================================================================
+// Shared DameosAI Authentication & LMS Role Resolution
+// =========================================================================
+function resolve_lms_role(PDO $pdo, array $userRow): string
+{
+    if (strtolower((string) ($userRow['role'] ?? 'user')) === 'admin') {
+        return 'admin';
+    }
+    $stmt = $pdo->prepare('SELECT lms_role FROM lms_user_roles WHERE user_id = ? LIMIT 1');
+    $stmt->execute([(string) $userRow['id']]);
+    $mapped = $stmt->fetchColumn();
+    if (in_array($mapped, ['admin', 'teacher', 'student'], true)) {
+        return (string) $mapped;
+    }
+    return 'student';
+}
+
+function load_user_by_id(PDO $pdo, string $userId): ?array
+{
+    $stmt = $pdo->prepare(
+        'SELECT u.id, u.name, u.first_name, u.last_name, u.email, u.phone,
+                u.role AS site_role, u.status, u.profile_image AS avatar,
+                u.company_name, u.created_at,
+                r.lms_role, r.bio
+         FROM users u
+         LEFT JOIN lms_user_roles r ON r.user_id = u.id
+         WHERE u.id = ? LIMIT 1'
+    );
+    $stmt->execute([$userId]);
+    $user = $stmt->fetch();
+    if (!$user) {
+        return null;
+    }
+    if (strtolower((string) ($user['status'] ?? 'active')) !== 'active') {
+        return null;
+    }
+    $user['role'] = (strtolower((string) $user['site_role']) === 'admin')
+        ? 'admin'
+        : (in_array($user['lms_role'] ?? '', ['admin', 'teacher', 'student'], true) ? $user['lms_role'] : 'student');
+    return $user;
+}
+
+function current_user(): ?array
+{
+    static $cached = null;
+    static $loaded = false;
+    if ($loaded) {
+        return $cached;
+    }
+    $loaded = true;
+
     try {
-        $stmt = db()->prepare(
-            'SELECT id, name, email, role, avatar, phone, bio, status, email_verified_at, last_login_at, created_at FROM users WHERE id = ? LIMIT 1'
-        );
-        $stmt->execute([(int) $_SESSION['user_id']]);
-        $user = $stmt->fetch();
-        if (!$user || $user['status'] !== 'active') {
+        $pdo = db();
+        $userId = (string) ($_SESSION['user_id'] ?? '');
+
+        if ($userId === '') {
+            $cookieToken = $_COOKIE[LMS_JWT_COOKIE]
+                ?? $_COOKIE[DAMEOSAI_JWT_COOKIE]
+                ?? $_COOKIE['dameosai_jwt_token']
+                ?? null;
+            if (is_string($cookieToken) && $cookieToken !== '') {
+                $decoded = verify_jwt_hex($cookieToken);
+                if ($decoded && !empty($decoded['session_token'])) {
+                    $sess = $pdo->prepare('SELECT id FROM user_sessions WHERE session_token = ? AND user_id = ? LIMIT 1');
+                    $sess->execute([(string) $decoded['session_token'], (string) $decoded['id']]);
+                    if ($sess->fetch()) {
+                        $pdo->prepare('UPDATE user_sessions SET last_active = CURRENT_TIMESTAMP WHERE session_token = ?')
+                            ->execute([(string) $decoded['session_token']]);
+                        $userId = (string) $decoded['id'];
+                        $_SESSION['user_id'] = $userId;
+                        $_SESSION['session_token'] = (string) $decoded['session_token'];
+                    } else {
+                        clear_jwt_cookie();
+                    }
+                } elseif ($decoded === null) {
+                    clear_jwt_cookie();
+                }
+            }
+        }
+
+        if ($userId === '') {
+            return null;
+        }
+
+        $user = load_user_by_id($pdo, $userId);
+        if (!$user) {
             logout_user();
             return null;
         }
+
+        $_SESSION['user_role'] = (string) $user['role'];
+        $_SESSION['user_name'] = (string) $user['name'];
         $cached = $user;
         return $cached;
     } catch (Throwable $e) {
+        error_log('LMS current_user error: ' . $e->getMessage());
         return null;
     }
 }
@@ -115,17 +304,68 @@ function is_logged_in(): bool
     return current_user() !== null;
 }
 
-function login_user(array $user): void
+function login_user(array $user, bool $remember = false): void
 {
+    $pdo = db();
     session_regenerate_id(true);
-    $_SESSION['user_id'] = (int) $user['id'];
-    $_SESSION['user_role'] = (string) $user['role'];
+    $uid = (string) $user['id'];
+    $lmsRole = resolve_lms_role($pdo, $user);
+
+    $_SESSION['user_id'] = $uid;
+    $_SESSION['user_role'] = $lmsRole;
     $_SESSION['user_name'] = (string) $user['name'];
-    db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([(int) $user['id']]);
+
+    $sessionToken = bin2hex(random_bytes(32));
+    $_SESSION['session_token'] = $sessionToken;
+
+    $ip = client_ip_address();
+    $ua = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+    try {
+        $pdo->prepare(
+            'INSERT INTO user_sessions (user_id, session_token, ip_address, user_agent, device_info) VALUES (?, ?, ?, ?, ?)'
+        )->execute([$uid, $sessionToken, $ip, $ua, 'DameosAI LMS']);
+    } catch (Throwable $e) {
+        error_log('LMS session record insert failed: ' . $e->getMessage());
+    }
+
+    if (JWT_SECRET !== '') {
+        $ttl = $remember ? max(JWT_EXPIRATION, 604800) : JWT_EXPIRATION;
+        $exp = time() + $ttl;
+        $hexJwt = generate_jwt_hex([
+            'id' => $uid,
+            'email' => (string) ($user['email'] ?? ''),
+            'name' => (string) ($user['name'] ?? ''),
+            'role' => $lmsRole,
+            'session_token' => $sessionToken,
+            'iat' => time(),
+            'exp' => $exp,
+        ]);
+        set_jwt_hex_cookie($hexJwt, $exp);
+    }
 }
 
 function logout_user(): void
 {
+    try {
+        $pdo = db();
+        $sessionToken = (string) ($_SESSION['session_token'] ?? '');
+        if ($sessionToken === '') {
+            $cookieToken = $_COOKIE[LMS_JWT_COOKIE] ?? $_COOKIE[DAMEOSAI_JWT_COOKIE] ?? $_COOKIE['dameosai_jwt_token'] ?? null;
+            if (is_string($cookieToken)) {
+                $decoded = verify_jwt_hex($cookieToken);
+                if ($decoded && !empty($decoded['session_token'])) {
+                    $sessionToken = (string) $decoded['session_token'];
+                }
+            }
+        }
+        if ($sessionToken !== '') {
+            $pdo->prepare('DELETE FROM user_sessions WHERE session_token = ?')->execute([$sessionToken]);
+        }
+    } catch (Throwable $e) {
+        error_log('LMS logout revocation failed: ' . $e->getMessage());
+    }
+
+    clear_jwt_cookie();
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
         $params = session_get_cookie_params();
@@ -175,6 +415,108 @@ function require_role(array|string $roles): array
     return $user;
 }
 
+function generate_user_id(PDO $pdo): string
+{
+    do {
+        $id = 'DAI' . strtoupper(bin2hex(random_bytes(5)));
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM users WHERE id = ?');
+        $stmt->execute([$id]);
+    } while ((int) $stmt->fetchColumn() > 0);
+    return $id;
+}
+
+// =========================================================================
+// SMTP Email Sender (Reuses DameosAI PHPMailer & shared .env SMTP_*)
+// =========================================================================
+function lms_send_email(
+    string $to,
+    string $subject,
+    string $htmlBody,
+    ?string $fromEmail = null,
+    string $fromName = 'DameosAI LMS',
+    array $attachments = []
+): bool {
+    $candidates = array_filter([
+        trim((string) env('PHPMAILER_PATH', '')),
+        dirname(LMS_ROOT) . '/dameosai/db/PHPMailer/src',
+        dirname(LMS_ROOT) . '/public_html/db/PHPMailer/src',
+        LMS_ROOT . '/db/PHPMailer/src',
+    ], static fn(string $p): bool => $p !== '');
+
+    $mailerDir = '';
+    foreach ($candidates as $dir) {
+        if (is_file($dir . '/PHPMailer.php') && is_file($dir . '/SMTP.php') && is_file($dir . '/Exception.php')) {
+            $mailerDir = $dir;
+            break;
+        }
+    }
+
+    if ($mailerDir === '') {
+        error_log('LMS Mail Error: PHPMailer library not found.');
+        return false;
+    }
+
+    require_once $mailerDir . '/Exception.php';
+    require_once $mailerDir . '/PHPMailer.php';
+    require_once $mailerDir . '/SMTP.php';
+
+    $smtpHost = trim((string) env('SMTP_HOST', ''));
+    $smtpPort = (int) env('SMTP_PORT', '587');
+    $smtpSecure = strtolower(trim((string) env('SMTP_SECURE', 'tls')));
+    $smtpUser = trim((string) env('SMTP_USER', ''));
+    $smtpPass = (string) env('SMTP_PASS', '');
+
+    if (strcasecmp($smtpHost, 'smtp.gmail.com') === 0) {
+        $smtpPass = (string) preg_replace('/\s+/', '', $smtpPass);
+    }
+
+    if ($smtpHost === '' || $smtpUser === '' || $smtpPass === '') {
+        error_log('LMS Mail Error: SMTP_HOST, SMTP_USER, or SMTP_PASS missing in shared .env.');
+        return false;
+    }
+
+    $sender = trim((string) ($fromEmail ?: env('SMTP_USER_LEARNING', env('SMTP_USER_NO_REPLY', $smtpUser))));
+    if (!filter_var($sender, FILTER_VALIDATE_EMAIL)) {
+        $sender = $smtpUser;
+    }
+
+    try {
+        $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+        $mail->isSMTP();
+        $mail->Host = $smtpHost;
+        $mail->SMTPAuth = true;
+        $mail->Username = $smtpUser;
+        $mail->Password = $smtpPass;
+        $mail->SMTPSecure = in_array($smtpSecure, ['tls', 'starttls'], true)
+            ? \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS
+            : \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS;
+        $mail->Port = $smtpPort;
+        $mail->CharSet = 'UTF-8';
+        $mail->SMTPDebug = 0;
+
+        $mail->setFrom($sender, $fromName);
+        $mail->Sender = $smtpUser;
+        $mail->addAddress($to);
+        $mail->addReplyTo($sender, $fromName);
+
+        foreach ($attachments as $filePath) {
+            if (is_file($filePath)) {
+                $mail->addAttachment($filePath);
+            }
+        }
+
+        $mail->isHTML(true);
+        $mail->Subject = $subject;
+        $mail->Body = $htmlBody;
+        $mail->AltBody = strip_tags($htmlBody);
+
+        return $mail->send();
+    } catch (Throwable $e) {
+        error_log('LMS Mail Error: ' . $e->getMessage());
+        return false;
+    }
+}
+
 // =========================================================================
 // Formatting, Slugs & Badges
 // =========================================================================
@@ -202,7 +544,7 @@ function slugify(string $text): string
 
 function unique_slug(PDO $pdo, string $table, string $text, ?int $excludeId = null): string
 {
-    $allowedTables = ['courses', 'categories'];
+    $allowedTables = ['lms_courses', 'lms_categories'];
     if (!in_array($table, $allowedTables, true)) {
         throw new InvalidArgumentException('Invalid table for slug generation.');
     }
@@ -305,22 +647,22 @@ function handle_upload(
 // =========================================================================
 // Domain Helpers (Notifications, Progress, Settings, Pagination)
 // =========================================================================
-function notify(PDO $pdo, int $userId, string $title, string $message, string $type = 'info', ?string $link = null): void
+function notify(PDO $pdo, string $userId, string $title, string $message, string $type = 'info', ?string $link = null): void
 {
-    $stmt = $pdo->prepare('INSERT INTO notifications (user_id, title, message, type, link) VALUES (?, ?, ?, ?, ?)');
+    $stmt = $pdo->prepare('INSERT INTO lms_notifications (user_id, title, message, type, link) VALUES (?, ?, ?, ?, ?)');
     $stmt->execute([$userId, $title, $message, $type, $link]);
 }
 
-function get_unread_notifications_count(PDO $pdo, int $userId): int
+function get_unread_notifications_count(PDO $pdo, string $userId): int
 {
-    $stmt = $pdo->prepare('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0');
+    $stmt = $pdo->prepare('SELECT COUNT(*) FROM lms_notifications WHERE user_id = ? AND is_read = 0');
     $stmt->execute([$userId]);
     return (int) $stmt->fetchColumn();
 }
 
-function get_course_progress(PDO $pdo, int $studentId, int $courseId): array
+function get_course_progress(PDO $pdo, string $studentId, int $courseId): array
 {
-    $totalStmt = $pdo->prepare('SELECT COUNT(*) FROM lessons WHERE course_id = ?');
+    $totalStmt = $pdo->prepare('SELECT COUNT(*) FROM lms_lessons WHERE course_id = ?');
     $totalStmt->execute([$courseId]);
     $total = (int) $totalStmt->fetchColumn();
 
@@ -329,8 +671,8 @@ function get_course_progress(PDO $pdo, int $studentId, int $courseId): array
     }
 
     $doneStmt = $pdo->prepare(
-        'SELECT COUNT(*) FROM lesson_progress lp
-         INNER JOIN lessons l ON l.id = lp.lesson_id
+        'SELECT COUNT(*) FROM lms_lesson_progress lp
+         INNER JOIN lms_lessons l ON l.id = lp.lesson_id
          WHERE lp.student_id = ? AND l.course_id = ?'
     );
     $doneStmt->execute([$studentId, $courseId]);
@@ -342,7 +684,7 @@ function get_course_progress(PDO $pdo, int $studentId, int $courseId): array
 
 function get_setting(PDO $pdo, string $key, string $default = ''): string
 {
-    $stmt = $pdo->prepare('SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT setting_value FROM lms_settings WHERE setting_key = ? LIMIT 1');
     $stmt->execute([$key]);
     $val = $stmt->fetchColumn();
     return $val === false ? $default : (string) $val;
@@ -351,7 +693,7 @@ function get_setting(PDO $pdo, string $key, string $default = ''): string
 function set_setting(PDO $pdo, string $key, string $value): void
 {
     $stmt = $pdo->prepare(
-        'INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
+        'INSERT INTO lms_settings (setting_key, setting_value) VALUES (?, ?)
          ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
     );
     $stmt->execute([$key, $value]);

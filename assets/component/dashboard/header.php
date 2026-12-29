@@ -9,7 +9,7 @@ $activeNav = $activeNav ?? '';
 $unreadCount = 0;
 if (!empty($user['id'])) {
     try {
-        $unreadCount = get_unread_notifications_count(db(), (int) $user['id']);
+        $unreadCount = get_unread_notifications_count(db(), (string) $user['id']);
     } catch (Throwable $e) {
         $unreadCount = 0;
     }

@@ -10,14 +10,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     if ($action === 'issue') {
-        $studentId = (int) ($_POST['student_id'] ?? 0);
+        $studentId = trim((string) ($_POST['student_id'] ?? ''));
         $courseId = (int) ($_POST['course_id'] ?? 0);
-        if ($studentId > 0 && $courseId > 0) {
+        if ($studentId !== '' && $courseId > 0) {
             $code = 'DAM-' . strtoupper(bin2hex(random_bytes(4))) . '-' . date('Y');
             try {
                 $pdo->prepare(
-                    'INSERT INTO certificates (certificate_code, student_id, course_id, issued_by) VALUES (?, ?, ?, ?)'
-                )->execute([$code, $studentId, $courseId, (int) $user['id']]);
+                    'INSERT INTO lms_certificates (certificate_code, student_id, course_id, issued_by) VALUES (?, ?, ?, ?)'
+                )->execute([$code, $studentId, $courseId, (string) $user['id']]);
                 notify($pdo, $studentId, 'Certificate Issued', 'Your completion certificate is now available.', 'success', 'student/certificates.php');
                 flash('success', 'Certificate issued.');
             } catch (PDOException $e) {
@@ -25,19 +25,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'delete') {
-        $pdo->prepare('DELETE FROM certificates WHERE id = ?')->execute([(int) ($_POST['certificate_id'] ?? 0)]);
+        $pdo->prepare('DELETE FROM lms_certificates WHERE id = ?')->execute([(int) ($_POST['certificate_id'] ?? 0)]);
         flash('success', 'Certificate revoked.');
     }
     redirect('admin/certificates.php');
 }
 
-$students = $pdo->query('SELECT id, name, email FROM users WHERE role = "student" ORDER BY name')->fetchAll();
-$courses = $pdo->query('SELECT id, title FROM courses ORDER BY title')->fetchAll();
+$students = $pdo->query("SELECT u.id, u.name, u.email FROM users u LEFT JOIN lms_user_roles r ON r.user_id = u.id WHERE u.role <> 'admin' AND COALESCE(r.lms_role, 'student') = 'student' ORDER BY u.name")->fetchAll();
+$courses = $pdo->query('SELECT id, title FROM lms_courses ORDER BY title')->fetchAll();
 $certificates = $pdo->query(
     'SELECT cert.*, u.name AS student_name, c.title AS course_title
-     FROM certificates cert
+     FROM lms_certificates cert
      INNER JOIN users u ON u.id = cert.student_id
-     INNER JOIN courses c ON c.id = cert.course_id
+     INNER JOIN lms_courses c ON c.id = cert.course_id
      ORDER BY cert.issued_at DESC'
 )->fetchAll();
 
@@ -56,7 +56,7 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
             <label>Student</label>
             <select class="form-control" name="student_id" required>
                 <option value="">Select student</option>
-                <?php foreach ($students as $s): ?><option value="<?= (int) $s['id'] ?>"><?= e($s['name'] . ' (' . $s['email'] . ')') ?></option><?php endforeach; ?>
+                <?php foreach ($students as $s): ?><option value="<?= e((string) $s['id']) ?>"><?= e($s['name'] . ' (' . $s['email'] . ')') ?></option><?php endforeach; ?>
             </select>
         </div>
         <div class="form-group">

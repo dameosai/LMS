@@ -16,24 +16,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $email = strtolower(trim((string) ($_POST['email'] ?? '')));
         $password = (string) ($_POST['password'] ?? '');
+        $remember = !empty($_POST['remember']);
 
         if ($email === '' || $password === '') {
             $error = 'Please enter both your email address and password.';
-        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $error = 'Please enter a valid email address.';
         } else {
-            $stmt = db()->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
-            $stmt->execute([$email]);
+            $pdo = db();
+            $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ? OR name = ? LIMIT 1');
+            $stmt->execute([$email, $email]);
             $user = $stmt->fetch();
 
-            if (!$user || !password_verify($password, (string) $user['password_hash'])) {
+            if (!$user) {
                 $error = 'Invalid email or password.';
-            } elseif ($user['status'] !== 'active') {
+            } elseif (!empty($user['locked_until']) && $user['locked_until'] > date('Y-m-d H:i:s')) {
+                $mins = max(1, (int) ceil((strtotime((string) $user['locked_until']) - time()) / 60));
+                $error = "This account is temporarily locked. Please try again in {$mins} minute(s).";
+            } elseif (!password_verify($password, (string) $user['password'])) {
+                $attempts = (int) ($user['failed_attempts'] ?? 0) + 1;
+                if ($attempts >= 5) {
+                    $lockUntil = date('Y-m-d H:i:s', time() + 900);
+                    $pdo->prepare('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?')
+                        ->execute([$attempts, $lockUntil, (string) $user['id']]);
+                    $error = 'Too many failed attempts. Account locked for 15 minutes.';
+                } else {
+                    $pdo->prepare('UPDATE users SET failed_attempts = ? WHERE id = ?')
+                        ->execute([$attempts, (string) $user['id']]);
+                    $error = 'Invalid email or password.';
+                }
+            } elseif (strtolower((string) ($user['status'] ?? 'active')) !== 'active') {
                 $error = 'Your account is currently ' . e((string) $user['status']) . '. Please contact the administrator.';
             } else {
-                login_user($user);
+                // Reset failed attempts & transparently rehash legacy passwords to Argon2id
+                $targetAlgo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+                if (password_needs_rehash((string) $user['password'], $targetAlgo)) {
+                    $pdo->prepare('UPDATE users SET password = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?')
+                        ->execute([hash_password_secure($password), (string) $user['id']]);
+                } else {
+                    $pdo->prepare('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?')
+                        ->execute([(string) $user['id']]);
+                }
+
+                login_user($user, $remember);
+                $role = (string) ($_SESSION['user_role'] ?? 'student');
                 flash('success', 'Welcome back, ' . $user['name'] . '.');
-                redirect(dashboard_url_for_role((string) $user['role']));
+                redirect(dashboard_url_for_role($role));
             }
         }
     }
@@ -43,7 +69,7 @@ $pageTitle = 'Sign In';
 require dirname(__DIR__) . '/assets/component/auth/auth-header.php';
 ?>
 <h1 class="auth-heading">Welcome back</h1>
-<p class="auth-subtitle">Sign in to your <?= e(APP_NAME) ?> account</p>
+<p class="auth-subtitle">Sign in with your DameosAI account</p>
 
 <?php if ($error !== ''): ?>
     <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
@@ -52,8 +78,8 @@ require dirname(__DIR__) . '/assets/component/auth/auth-header.php';
 <form method="post" action="<?= e(url('auth/login.php')) ?>" data-auth-form>
     <?= csrf_field() ?>
     <div class="form-group">
-        <label for="email">Email address</label>
-        <input class="form-control" type="email" id="email" name="email" value="<?= e($email) ?>" autocomplete="email" required autofocus>
+        <label for="email">Email or username</label>
+        <input class="form-control" type="text" id="email" name="email" value="<?= e($email) ?>" autocomplete="username" required autofocus>
     </div>
     <div class="form-group">
         <label for="password">Password</label>

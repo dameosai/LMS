@@ -6,20 +6,20 @@ $user = require_role('admin');
 $pdo = db();
 
 $cards = [
-    ['label' => 'Active Enrollments', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM enrollments WHERE status = 'active'")->fetchColumn()],
-    ['label' => 'Completed Enrollments', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM enrollments WHERE status = 'completed'")->fetchColumn()],
-    ['label' => 'Published Courses', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM courses WHERE status = 'published'")->fetchColumn()],
-    ['label' => 'Certificates Issued', 'value' => (int) $pdo->query('SELECT COUNT(*) FROM certificates')->fetchColumn()],
-    ['label' => 'Avg Quiz Score', 'value' => round((float) $pdo->query('SELECT COALESCE(AVG(percentage),0) FROM quiz_attempts')->fetchColumn(), 1) . '%'],
-    ['label' => 'Reviewed Submissions', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM assignment_submissions WHERE status = 'reviewed'")->fetchColumn()],
+    ['label' => 'Active Enrollments', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM lms_enrollments WHERE status = 'active'")->fetchColumn()],
+    ['label' => 'Completed Enrollments', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM lms_enrollments WHERE status = 'completed'")->fetchColumn()],
+    ['label' => 'Published Courses', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM lms_courses WHERE status = 'published'")->fetchColumn()],
+    ['label' => 'Certificates Issued', 'value' => (int) $pdo->query('SELECT COUNT(*) FROM lms_certificates')->fetchColumn()],
+    ['label' => 'Avg Quiz Score', 'value' => round((float) $pdo->query('SELECT COALESCE(AVG(percentage),0) FROM lms_quiz_attempts')->fetchColumn(), 1) . '%'],
+    ['label' => 'Reviewed Submissions', 'value' => (int) $pdo->query("SELECT COUNT(*) FROM lms_assignment_submissions WHERE status = 'reviewed'")->fetchColumn()],
 ];
 
 $courseReport = $pdo->query(
     'SELECT c.title, u.name AS teacher_name, c.status,
-            (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS enrollments,
-            (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
-            (SELECT COUNT(*) FROM certificates cert WHERE cert.course_id = c.id) AS certificates
-     FROM courses c
+            (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS enrollments,
+            (SELECT COUNT(*) FROM lms_lessons l WHERE l.course_id = c.id) AS lessons,
+            (SELECT COUNT(*) FROM lms_certificates cert WHERE cert.course_id = c.id) AS certificates
+     FROM lms_courses c
      LEFT JOIN users u ON u.id = c.teacher_id
      ORDER BY enrollments DESC, c.title'
 )->fetchAll();

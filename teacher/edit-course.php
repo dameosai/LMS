@@ -6,8 +6,8 @@ $user = require_role('teacher');
 $pdo = db();
 
 $courseId = (int) ($_GET['id'] ?? $_POST['course_id'] ?? 0);
-$stmt = $pdo->prepare('SELECT * FROM courses WHERE id = ? AND teacher_id = ? LIMIT 1');
-$stmt->execute([$courseId, (int) $user['id']]);
+$stmt = $pdo->prepare('SELECT * FROM lms_courses WHERE id = ? AND teacher_id = ? LIMIT 1');
+$stmt->execute([$courseId, (string) $user['id']]);
 $course = $stmt->fetch();
 
 if (!$course) {
@@ -38,16 +38,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($title === '') {
         flash('danger', 'Course title is required.');
     } else {
-        $slug = unique_slug($pdo, 'courses', $title, $courseId);
+        $slug = unique_slug($pdo, 'lms_courses', $title, $courseId);
         $pdo->prepare(
-            'UPDATE courses SET category_id = ?, title = ?, slug = ?, description = ?, objectives = ?, thumbnail = ?, level = ?, duration = ?, status = ? WHERE id = ? AND teacher_id = ?'
-        )->execute([$categoryId, $title, $slug, $description, $objectives, $thumbnail, $level, $duration ?: null, $status, $courseId, (int) $user['id']]);
+            'UPDATE lms_courses SET category_id = ?, title = ?, slug = ?, description = ?, objectives = ?, thumbnail = ?, level = ?, duration = ?, status = ? WHERE id = ? AND teacher_id = ?'
+        )->execute([$categoryId, $title, $slug, $description, $objectives, $thumbnail, $level, $duration ?: null, $status, $courseId, (string) $user['id']]);
         flash('success', 'Course updated.');
     }
     redirect('teacher/edit-course.php?id=' . $courseId);
 }
 
-$categories = $pdo->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
+$categories = $pdo->query('SELECT id, name FROM lms_categories ORDER BY name')->fetchAll();
 
 $pageTitle = 'Edit Course';
 $activeNav = 'courses';

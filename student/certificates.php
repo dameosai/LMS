@@ -7,13 +7,13 @@ $pdo = db();
 
 $stmt = $pdo->prepare(
     'SELECT cert.*, u.name AS student_name, c.title AS course_title
-     FROM certificates cert
+     FROM lms_certificates cert
      INNER JOIN users u ON u.id = cert.student_id
-     INNER JOIN courses c ON c.id = cert.course_id
+     INNER JOIN lms_courses c ON c.id = cert.course_id
      WHERE cert.student_id = ?
      ORDER BY cert.issued_at DESC'
 );
-$stmt->execute([(int) $user['id']]);
+$stmt->execute([(string) $user['id']]);
 $certificates = $stmt->fetchAll();
 
 $pageTitle = 'Certificates';

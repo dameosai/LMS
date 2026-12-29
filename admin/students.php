@@ -19,38 +19,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('danger', 'Name, valid email, and password (min 8 chars) are required.');
         } else {
             try {
+                $parts = preg_split('/\s+/', $name, 2) ?: [$name];
+                $uid = generate_user_id($pdo);
                 $pdo->prepare(
-                    'INSERT INTO users (name, email, password_hash, role, phone, status, email_verified_at) VALUES (?, ?, ?, "student", ?, "active", NOW())'
-                )->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $phone !== '' ? $phone : null]);
-                flash('success', 'Student account created.');
+                    'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, status) VALUES (?, ?, ?, ?, ?, ?, ?, "user", "active")'
+                )->execute([$uid, $name, $parts[0], $parts[1] ?? '', $email, $phone !== '' ? $phone : null, hash_password_secure($password)]);
+                $pdo->prepare('INSERT INTO lms_user_roles (user_id, lms_role) VALUES (?, "student")')->execute([$uid]);
+                flash('success', 'Student account created in shared DameosAI users table.');
             } catch (PDOException $e) {
                 flash('danger', 'Could not create student (email may already exist).');
             }
         }
     } elseif ($action === 'toggle_status') {
-        $uid = (int) ($_POST['user_id'] ?? 0);
-        $pdo->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role = "student"')
-            ->execute([$uid]);
-        flash('success', 'Student status updated.');
+        $uid = trim((string) ($_POST['user_id'] ?? ''));
+        if ($uid !== '') {
+            $pdo->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
+                ->execute([$uid]);
+            flash('success', 'Student status updated.');
+        }
     } elseif ($action === 'enroll') {
-        $studentId = (int) ($_POST['student_id'] ?? 0);
+        $studentId = trim((string) ($_POST['student_id'] ?? ''));
         $courseId = (int) ($_POST['course_id'] ?? 0);
-        if ($studentId > 0 && $courseId > 0) {
-            $pdo->prepare('INSERT IGNORE INTO enrollments (course_id, student_id) VALUES (?, ?)')->execute([$courseId, $studentId]);
+        if ($studentId !== '' && $courseId > 0) {
+            $pdo->prepare('INSERT IGNORE INTO lms_enrollments (course_id, student_id) VALUES (?, ?)')->execute([$courseId, $studentId]);
             notify($pdo, $studentId, 'Course Enrollment', 'You have been enrolled in a new course.', 'success', 'student/my-courses.php');
             flash('success', 'Student enrolled in course.');
         }
     } elseif ($action === 'delete') {
-        $uid = (int) ($_POST['user_id'] ?? 0);
-        $pdo->prepare('DELETE FROM users WHERE id = ? AND role = "student"')->execute([$uid]);
-        flash('success', 'Student account deleted.');
+        $uid = trim((string) ($_POST['user_id'] ?? ''));
+        if ($uid !== '') {
+            $pdo->prepare('DELETE FROM lms_enrollments WHERE student_id = ?')->execute([$uid]);
+            $pdo->prepare('DELETE FROM lms_user_roles WHERE user_id = ? AND lms_role = "student"')->execute([$uid]);
+            flash('success', 'Student removed from LMS.');
+        }
     }
     redirect('admin/students.php');
 }
 
 $search = trim((string) ($_GET['q'] ?? ''));
-$sql = 'SELECT u.*, (SELECT COUNT(*) FROM enrollments e WHERE e.student_id = u.id) AS enrollment_count
-        FROM users u WHERE u.role = "student"';
+$sql = "SELECT u.*, (SELECT COUNT(*) FROM lms_enrollments e WHERE e.student_id = u.id) AS enrollment_count
+        FROM users u
+        LEFT JOIN lms_user_roles r ON r.user_id = u.id
+        WHERE u.role <> 'admin' AND COALESCE(r.lms_role, 'student') = 'student'";
 $params = [];
 if ($search !== '') {
     $sql .= ' AND (u.name LIKE ? OR u.email LIKE ?)';
@@ -62,14 +72,14 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $students = $stmt->fetchAll();
 
-$allCourses = $pdo->query('SELECT id, title FROM courses ORDER BY title')->fetchAll();
+$allCourses = $pdo->query('SELECT id, title FROM lms_courses ORDER BY title')->fetchAll();
 
 $pageTitle = 'Students';
 $activeNav = 'students';
 require dirname(__DIR__) . '/assets/component/dashboard/header.php';
 ?>
 <div class="page-header">
-    <div><h1>Students</h1><p>Create, manage, and enroll student accounts.</p></div>
+    <div><h1>Students</h1><p>Create, manage, and enroll student accounts from shared DameosAI users.</p></div>
 </div>
 
 <div class="grid-2">
@@ -96,7 +106,7 @@ require dirname(__DIR__) . '/assets/component/dashboard/header.php';
                 <select class="form-control" name="student_id" required>
                     <option value="">Select student</option>
                     <?php foreach ($students as $s): ?>
-                        <option value="<?= (int) $s['id'] ?>"><?= e($s['name'] . ' (' . $s['email'] . ')') ?></option>
+                        <option value="<?= e((string) $s['id']) ?>"><?= e($s['name'] . ' (' . $s['email'] . ')') ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
