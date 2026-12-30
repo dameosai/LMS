@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db/config.php';
+if (!defined('DAMEOS_PORTAL')) { define('DAMEOS_PORTAL', 'lms'); } $__liveRoot = '/home/sites/31a/f/ff536b85a5'; require_once (is_file($__liveRoot . '/.env') ? $__liveRoot : dirname(__DIR__, 1)) . '/components/db/config.php';
 
 // Secure media streamer for private UPLOAD_ROOT (/home/sites/31a/f/ff536b85a5/uploads/lms)
 if (isset($_GET['file']) && is_string($_GET['file'])) {
