@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'sync_single') {
         $appId = (int) ($_POST['app_id'] ?? 0);
         if ($appId > 0) {
-            $aStmt = dai_db()->prepare(
+            $aStmt = lms_db()->prepare(
                 'SELECT a.*, p.title AS program_title, p.description AS program_description, p.duration AS program_duration, p.image AS program_image
                  FROM learning_applications a
                  LEFT JOIN learning_programs p ON p.id = a.program_id
@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'toggle_status') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
-            dai_db()->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
+            auth_db()->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
                 ->execute([$uid]);
             flash('success', 'Student status updated.');
         }
@@ -74,7 +74,7 @@ if ($search !== '') {
     $params[] = "%{$search}%";
 }
 $sql .= ' ORDER BY created_at DESC';
-$stmt = dai_db()->prepare($sql);
+$stmt = auth_db()->prepare($sql);
 $stmt->execute($params);
 $students = $stmt->fetchAll();
 

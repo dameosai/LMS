@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'password') {
         $current = (string) ($_POST['current_password'] ?? '');
         $new = (string) ($_POST['new_password'] ?? '');
-        $stmt = dai_db()->prepare('SELECT password FROM users WHERE id = ?');
+        $stmt = auth_db()->prepare('SELECT password FROM users WHERE id = ?');
         $stmt->execute([(string) $user['id']]);
         $hash = (string) $stmt->fetchColumn();
 
@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (strlen($new) < 8) {
             flash('danger', 'New password must be at least 8 characters.');
         } else {
-            dai_db()->prepare('UPDATE users SET password = ? WHERE id = ?')
+            auth_db()->prepare('UPDATE users SET password = ? WHERE id = ?')
                 ->execute([hash_password_secure($new), (string) $user['id']]);
             lms_log('admin', 'Changed admin password', ['user_id' => (string) $user['id']]);
             flash('success', 'Password updated.');

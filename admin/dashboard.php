@@ -5,7 +5,7 @@ if (!defined('DAMEOS_PORTAL')) { define('DAMEOS_PORTAL', 'lms'); } $__liveRoot =
 $user = require_role('admin');
 $pdo = db();
 
-$daiUsers = dai_db()->query("SELECT id, role FROM users")->fetchAll();
+$daiUsers = auth_db()->query("SELECT id, role FROM users")->fetchAll();
 $lmsRoles = fetch_lms_roles_map();
 $totalStudents = 0;
 $totalTeachers = 0;

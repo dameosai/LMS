@@ -62,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $categories = $pdo->query('SELECT id, name FROM lms_categories ORDER BY name')->fetchAll();
-$teachers = dai_db()->query("SELECT id, name FROM users WHERE role = 'teacher' AND platform = 'lms' AND status = 'active' ORDER BY name")->fetchAll();
+$teachers = auth_db()->query("SELECT id, name FROM users WHERE role = 'teacher' AND platform = 'lms' AND status = 'active' ORDER BY name")->fetchAll();
 $courses = $pdo->query(
     'SELECT c.*, cat.name AS category_name,
             (SELECT COUNT(*) FROM lms_enrollments e WHERE e.course_id = c.id) AS student_count

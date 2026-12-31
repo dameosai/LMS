@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('danger', 'Title and message are required.');
     } else {
         $sendEmail = !empty($_POST['send_email']);
-        $daiUsers = dai_db()->query("SELECT id, name, email, role FROM users WHERE status = 'active'")->fetchAll();
+        $daiUsers = auth_db()->query("SELECT id, name, email, role FROM users WHERE status = 'active'")->fetchAll();
         $lmsRoles = fetch_lms_roles_map();
         $targets = [];
         foreach ($daiUsers as $du) {

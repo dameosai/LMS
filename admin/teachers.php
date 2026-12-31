@@ -20,8 +20,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $parts = preg_split('/\s+/', $name, 2) ?: [$name];
-                $uid = generate_user_id(dai_db());
-                dai_db()->prepare(
+                $uid = generate_user_id(auth_db());
+                auth_db()->prepare(
                     'INSERT INTO users (id, name, first_name, last_name, email, phone, password, role, platform, status) VALUES (?, ?, ?, ?, ?, ?, ?, "teacher", "lms", "active")'
                 )->execute([$uid, $name, $parts[0], $parts[1] ?? '', $email, $phone !== '' ? $phone : null, hash_password_secure($password)]);
                 $pdo->prepare(
@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'promote') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
-            dai_db()->prepare('UPDATE users SET role = "teacher", platform = "lms" WHERE id = ? AND role <> "admin"')->execute([$uid]);
+            auth_db()->prepare('UPDATE users SET role = "teacher", platform = "lms" WHERE id = ? AND role <> "admin"')->execute([$uid]);
             $pdo->prepare(
                 'INSERT INTO lms_user_roles (user_id, lms_role, platform) VALUES (?, "teacher", "lms")
                  ON DUPLICATE KEY UPDATE lms_role = "teacher", platform = "lms"'
@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'toggle_status') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
-            dai_db()->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
+            auth_db()->prepare('UPDATE users SET status = IF(status = "active", "inactive", "active") WHERE id = ? AND role <> "admin"')
                 ->execute([$uid]);
             flash('success', 'Teacher status updated.');
         }
@@ -55,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $uid = trim((string) ($_POST['user_id'] ?? ''));
         if ($uid !== '') {
             $pdo->prepare('DELETE FROM lms_user_roles WHERE user_id = ? AND lms_role = "teacher"')->execute([$uid]);
-            dai_db()->prepare('UPDATE users SET status = "inactive" WHERE id = ? AND role = "teacher" AND platform = "lms"')->execute([$uid]);
+            auth_db()->prepare('UPDATE users SET status = "inactive" WHERE id = ? AND role = "teacher" AND platform = "lms"')->execute([$uid]);
             flash('success', 'Teacher deactivated in LMS.');
         }
     }
@@ -71,7 +71,7 @@ if ($search !== '') {
     $params[] = "%{$search}%";
 }
 $sql .= ' ORDER BY created_at DESC';
-$stmt = dai_db()->prepare($sql);
+$stmt = auth_db()->prepare($sql);
 $stmt->execute($params);
 $teachers = $stmt->fetchAll();
 

@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $lmsRoles = fetch_lms_roles_map();
-$allDaiUsers = dai_db()->query("SELECT id, name, email, role FROM users ORDER BY name")->fetchAll();
+$allDaiUsers = auth_db()->query("SELECT id, name, email, role FROM users ORDER BY name")->fetchAll();
 $students = array_values(array_filter($allDaiUsers, static function (array $u) use ($lmsRoles): bool {
     return strtolower((string) $u['role']) !== 'admin' && ($lmsRoles[(string) $u['id']]['lms_role'] ?? 'student') === 'student';
 }));
