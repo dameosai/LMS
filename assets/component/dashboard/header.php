@@ -48,8 +48,8 @@ $profileHref = $user['role'] === 'admin' ? 'admin/settings.php' : ($user['role']
                     <?php endif; ?>
                 </a>
                 <div class="dropdown">
-                    <button type="button" class="btn btn-secondary btn-sm" data-dropdown-toggle>
-                        <span class="avatar" style="width:26px;height:26px;font-size:11px"><?= e(initials((string) $user['name'])) ?></span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-dropdown-toggle style="display:inline-flex;align-items:center;gap:8px;">
+                        <?= dameos_render_avatar($user, ['size' => 28, 'font_size' => 11, 'alt' => (string) ($user['name'] ?? 'User')]) ?>
                         <span><?= e($user['name']) ?></span>
                     </button>
                     <div class="dropdown-menu">

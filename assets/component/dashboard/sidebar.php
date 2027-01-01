@@ -96,13 +96,7 @@ $navGroups = match ($role) {
         </div>
     </nav>
     <div class="sidebar-footer">
-        <span class="avatar">
-            <?php if (!empty($user['avatar'])): ?>
-                <img src="<?= e(media_url((string) $user['avatar'])) ?>" alt="<?= e($user['name']) ?>">
-            <?php else: ?>
-                <?= e(initials((string) $user['name'])) ?>
-            <?php endif; ?>
-        </span>
+        <?= dameos_render_avatar($user, ['size' => 38, 'font_size' => 14, 'alt' => (string) ($user['name'] ?? 'User')]) ?>
         <div class="sidebar-user-meta">
             <div class="sidebar-user-name"><?= e($user['name']) ?></div>
             <div class="sidebar-user-role"><?= e($role) ?></div>
