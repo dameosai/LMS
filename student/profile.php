@@ -6,6 +6,10 @@ $user = require_role('student');
 $pdo  = db();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if (function_exists('dameos_post_exceeded_limit') && dameos_post_exceeded_limit()) {
+        flash('danger', 'The selected image exceeds the server upload size limit. Please choose a smaller image.');
+        redirect('student/profile');
+    }
     require_csrf();
     $action = (string) ($_POST['action'] ?? 'profile');
 
@@ -13,14 +17,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $avatarFile = $_FILES['avatar_image'] ?? ($_FILES['avatar'] ?? null);
         $res        = dameos_profile_update((string) $user['id'], $_POST, is_array($avatarFile) ? $avatarFile : null);
         if ($res['ok']) {
-            $bio = trim((string) ($_POST['bio'] ?? ''));
-            try {
-                $pdo->prepare(
-                    'INSERT INTO lms_user_roles (user_id, lms_role, bio) VALUES (?, ?, ?)
-                     ON DUPLICATE KEY UPDATE bio = VALUES(bio)'
-                )->execute([(string) $user['id'], (string) $user['role'], $bio !== '' ? $bio : null]);
-            } catch (Throwable $e) {
-                // Non-fatal
+            if (empty($_POST['upload_avatar'])) {
+                $bio = trim((string) ($_POST['bio'] ?? ''));
+                try {
+                    $pdo->prepare(
+                        'INSERT INTO lms_user_roles (user_id, lms_role, bio) VALUES (?, ?, ?)
+                         ON DUPLICATE KEY UPDATE bio = VALUES(bio)'
+                    )->execute([(string) $user['id'], (string) $user['role'], $bio !== '' ? $bio : null]);
+                } catch (Throwable $e) {
+                    // Non-fatal
+                }
             }
             flash('success', $res['success']);
         } else {
@@ -41,7 +47,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             flash('success', 'Password changed.');
         }
     }
-    redirect('student/profile.php');
+    redirect('student/profile');
 }
 
 $freshProfile = dameos_profile_load_user((string) $user['id']) ?? $user;
